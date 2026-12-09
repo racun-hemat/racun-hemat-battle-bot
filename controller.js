@@ -1259,6 +1259,9 @@ function tickInner(o) {
     // the flank or the centre emergencies — the scout's job was only to
     // stop a soft holder's bleed while the centre trade was won.
     if (t.scout32 && tob && (centreEmergency || flankArmourN(tob) >= 1 || holderIsArmour(holderOf(tob)))) return false;
+    // v40: an apc40 scout contest hands back on centre emergency, an
+    // MBT taking over the flank, or an armour mass forming there.
+    if (t.apc40 && tob && (centreEmergency || flankArmourN(tob) >= 2 || (holderOf(tob) && holderOf(tob).kind === "mbt"))) return false;
     // v22: pair survivor — partner dead/gone, solo rules apply again; recall
     // rather than feed the second unit into a holder that outmatches it.
     if (t.partnerId != null && !aliveById(t.partnerId) && raceAhead) {
@@ -1392,7 +1395,22 @@ function tickInner(o) {
   const arm34Eligible34 = (ob) => parkedArmN34(ob) === 1 || (parkedArmN34(ob) === 0 && armourOnlySeen34 && !holderOf(ob));
   const arm34Trigger34 = (f) => f.dur >= 150 || ((flankLeakCum34[f.idx] || 0) >= 200 && f.dur >= 30);
   const arm34Dispatch = !centreSafeForFlank && !emergFlankDispatch && usInCentre && !centreEmergency && advForDispatch >= 0 && usArmBand34 > enemyArmourInCentre && sustainedFlanks.some(f => arm34Trigger34(f) && arm34Eligible34(f.ob));
-  if (centreSafeForFlank || emergFlankDispatch || reliefFlankDispatch || mbtRelief29 || scout32Dispatch || arm34Dispatch) {
+  // v40 (dec876 g1): a lone APC sole-held flank#1 for 1333t (w2 = 2666
+  // score) while the centre trade sat 2v2 — arm34 needs band armour
+  // STRICTLY greater, scout32 needs zero armour memory, relief's
+  // soloOkV22 vetoes a scout vs an armour holder. An APC holder is
+  // contestable by a scout (freeze the bleed; the APC cannot out-trade
+  // a contesting scout + centre fire the way an MBT holder can) when
+  // the centre trade is at least even. MBT holders keep the arm34 path.
+  // Unknown-holder arm: every sighted enemy MBT is accounted at centre
+  // (none roaming in memory) — the holder is a non-MBT (dec876's APC
+  // was never sighted: holderOf null, parked 0 for 1600t). A full-hp
+  // scout probes; the apc40 recall hands back the tick an MBT holder
+  // is sighted, bounding the 203f feed risk.
+  const mbtAccounted40 = centre && memList.some(m => m.kind === "mbt") && !memList.some(m => m.kind === "mbt" && tickNow - m.last < 1200 && dist(m.x, m.y, centre.x, centre.y) > centre.radius + FP * 34);
+  const apc40Trigger = (f) => f.dur >= 120 && (() => { const h = holderOf(f.ob); return (!!h && h.kind === "apc" && parkedArmN34(f.ob) === 1) || (!h && parkedArmN34(f.ob) === 0 && f.dur >= 200 && mbtAccounted40 && advForDispatch >= 1); })();
+  const apc40Dispatch = !centreSafeForFlank && !emergFlankDispatch && usInCentre && !centreEmergency && advForDispatch >= 0 && usArmBand34 >= enemyArmourInCentre && friends.length >= 3 && sustainedFlanks.some(f => apc40Trigger(f));
+  if (centreSafeForFlank || emergFlankDispatch || reliefFlankDispatch || mbtRelief29 || scout32Dispatch || arm34Dispatch || apc40Dispatch) {
     for (let wi32 = 0; wi32 < sustainedFlanks.length; wi32++) {
       const wf = sustainedFlanks[wi32];
       const fArmN31 = susArmN32[wi32];
@@ -1400,7 +1418,7 @@ function tickInner(o) {
       const reliefOnly = !centreSafeForFlank && !emergFlankDispatch;
       // v34: the cumulative arm34 trigger (roaming holder) must not be
       // re-blocked by the continuous-dur relief gate it was built to bypass.
-      if (reliefOnly && wf.dur < reliefDur && !arm34Trigger34(wf)) continue;
+      if (reliefOnly && wf.dur < reliefDur && !arm34Trigger34(wf) && !apc40Trigger(wf)) continue;
       const existing = flankTasks.filter(t => t.idx === wf.idx);
       if (existing.length >= 2) continue;
       if (existing.length === 0 && new Set(flankTasks.map(t => t.idx)).size >= maxFlankTasks) break;
@@ -1446,7 +1464,7 @@ function tickInner(o) {
       // armour already outnumbering centre the detour only starves the flank
       // (497 g1: scout held at centre t550-1150, F2 leak 1395).
       const softHolderNow = memList.some(m => tickNow - m.last < 300 && (m.kind === "scout" || m.kind === "drone" || m.kind === "apc") && dist(m.x, m.y, wf.ob.x, wf.ob.y) <= wf.ob.radius + FP * 4);
-      const pushTask = (u, partnerId, r29, s32, a34) => { const vc = reliefOnly && u.kind === "scout" && reliefTradeRisk && softHolderNow; flankTasks.push({ unitId: u.id, idx: wf.idx, since: tickNow, arrivedAt: 0, partnerId: partnerId != null ? partnerId : null, relief: reliefOnly, relief29: !!r29, scout32: !!s32, arm34: !!a34, viaCentre: vc, soleDispatch: u.kind === "mbt" && !friends.some(f => f.id !== u.id && insideCentre(f)), deadline: tickNow + 400 + (vc ? 350 : 0) + Math.round(dist(u.x, u.y, wf.ob.x, wf.ob.y) / FP) * (u.kind === "scout" ? 6 : 12) });
+      const pushTask = (u, partnerId, r29, s32, a34, a40) => { const vc = reliefOnly && u.kind === "scout" && reliefTradeRisk && softHolderNow; flankTasks.push({ unitId: u.id, idx: wf.idx, since: tickNow, arrivedAt: 0, partnerId: partnerId != null ? partnerId : null, relief: reliefOnly, relief29: !!r29, scout32: !!s32, arm34: !!a34, apc40: !!a40, viaCentre: vc, soleDispatch: u.kind === "mbt" && !friends.some(f => f.id !== u.id && insideCentre(f)), deadline: tickNow + 400 + (vc ? 350 : 0) + Math.round(dist(u.x, u.y, wf.ob.x, wf.ob.y) / FP) * (u.kind === "scout" ? 6 : 12) });
         // v26: route a relief scout whose straight line crosses a contested
         // centre via the own-side stage corridor (497 g1: direct path wedged
         // in the centre hull pocket, pi cycling 1-6 for 700t).
@@ -1549,6 +1567,16 @@ function tickInner(o) {
           .sort((a, b) => (b.hp / b.maxHp) - (a.hp / a.maxHp))[0];
         if (pick34) { pushTask(pick34, null, false, false, true); continue; }
       }
+      // v40: scout contest vs a lone APC flank holder at an even centre
+      // trade (dec876). Nearest healthy scout; centreDuty only with a
+      // viable MBT inside. The task carries apc40 so recall fires only
+      // on centre emergency / holder turning MBT / armour mass.
+      if (apc40Trigger(wf) && existing.length === 0 && usInCentre && !centreEmergency && advForDispatch >= 0 && usArmBand34 >= enemyArmourInCentre && flankTasks.length + 1 <= friends.length - 1) {
+        const mbtInsideViable40 = friends.some(f => (f.kind === "mbt" || f.kind === "apc") && insideCentre(f) && f.hp / f.maxHp >= 0.4);
+        const pick40 = cands.filter(u => u.kind === "scout" && notBlacklisted(u) && u.hp / u.maxHp >= (holderOf(wf.ob) ? 0.5 : 0.9) && (u !== centreDuty || mbtInsideViable40))
+          .sort((a, b) => dist(a.x, a.y, wf.ob.x, wf.ob.y) - dist(b.x, b.y, wf.ob.x, wf.ob.y))[0];
+        if (pick40) { pushTask(pick40, null, false, false, false, true); continue; }
+      }
       // v32: contest a scout/unknown holder with zero armour memory at the
       // flank. Unknown holder (parked camper never sighted) is allowed only
       // with 3+ units alive and an MBT/APC floor inside centre; a known
@@ -1595,7 +1623,8 @@ function tickInner(o) {
   const centreHolderN = centreHolders.length;
   const centreHolderHp = centreHolders.reduce((mx, m) => Math.max(mx, m.hpFrac / FP), 0);
   const emptyFlanks = objectives.map((ob, i) => i).filter(i => i !== centreIdx && !(objState[i] && objState[i].owner === 1 - SIDE && objState[i].state === "held") && !memList.some(m => tickNow - m.last < 200 && dist(m.x, m.y, objectives[i].x, objectives[i].y) <= objectives[i].radius + FP * 6));
-  const shared = { parkedPair30, droneCentre30, mbtFar30, o, focus, centre, centreOpen, centreSiege, centrePush, centreLeak, flankLeak, leaks, objState, centreState, centreDuty, flankDuty, mbtPrimary, mbtSecondary, usInCentre, centreDutyInside, enemyArmourInCentre, enemyArmourNearCentre, wideEnemyArmourNearCentre, usHeldCentreSince, mbtSupportNearCentre, fArmourNearCentre, scoreFrozen, flankQuiet, handover, centreVacant, centreEmptyDur, defensive, desperate, friends, memList, artyMemShared, enemyNear, enemyArmorNear, armorCountNear, missileMem, missileThreat, droneThreat, flankTasks, lastStand, centreHolderN, centreHolderHp, emptyFlanks };
+  const flankLeakUnknown34 = sustainedFlanks.some(f => !holderOf(f.ob));
+  const shared = { armourOnlySeen34, flankLeakUnknown34, parkedPair30, droneCentre30, mbtFar30, o, focus, centre, centreOpen, centreSiege, centrePush, centreLeak, flankLeak, leaks, objState, centreState, centreDuty, flankDuty, mbtPrimary, mbtSecondary, usInCentre, centreDutyInside, enemyArmourInCentre, enemyArmourNearCentre, wideEnemyArmourNearCentre, usHeldCentreSince, mbtSupportNearCentre, fArmourNearCentre, scoreFrozen, flankQuiet, handover, centreVacant, centreEmptyDur, defensive, desperate, friends, memList, artyMemShared, enemyNear, enemyArmorNear, armorCountNear, missileMem, missileThreat, droneThreat, flankTasks, lastStand, centreHolderN, centreHolderHp, emptyFlanks };
 
   const orders = [];
   for (const u of friends) {
@@ -1705,6 +1734,12 @@ function mbtLogic(u, order, ctx) {
   // v36: enemy armour count in memory (hop gating), computed once
   let armourMemN36 = 0;
   for (const m of ctx.memList) if ((m.kind === "mbt" || m.kind === "apc") && tickNow - m.last < 400) armourMemN36++;
+  // v40: 1200t-trust armour count (mbt/apc/missile) — flank-roaming MBTs
+  // leave sensor range for 400t+ in 3-armour split pictures, so the 400t
+  // count flickered under 3 and the v39 front-arc scope shut off mid-trade
+  // (c4ecc: lead MBT took side/rear hits 1v1 vs the parked centre MBT).
+  let armourMem40 = 0;
+  for (const m of ctx.memList) if ((m.kind === "mbt" || m.kind === "apc" || m.kind === "missile") && tickNow - m.last < 1200) armourMem40++;
   // v5: disengage at 80% hp, not 62% — a228's MBT traded stationary 1v2 until 62% and
   // was already dead by the time the fallback mattered
   // v6: a 2v1 can still be a losing trade on hp (a03: our 84+37 vs their fresh 160);
@@ -2224,6 +2259,23 @@ function mbtLogic(u, order, ctx) {
     // — partner also sync-waiting. Partner merely closing keeps the
     // v36 sync entry (v8 solo-window lesson).
     const partnerWait37 = friends.some(f => f.id !== u.id && f.kind === "mbt" && (unitState.get(f.id)?.commitWaitSince || 0) > 0);
+    // v40 (c4ecc/dec876): partner MBT already INSIDE centre trading solo
+    // while this MBT band-stages at r+9 (commitBlocked: supportETA reads
+    // the inside partner as non-closing, so the sync gate never opens;
+    // the drive-in branch's !usInCentre clause also blocks). The lead
+    // ate the 1v1 trade alone (c4ecc mbt#4 160->59 by t600, partner
+    // hp160 parked at d9) and the flank MBTs converged on the weakened
+    // pair. Join the inside partner when it is trading (hp<0.95), this
+    // hull is healthy and in band, and <=2 enemy armour are inside:
+    // 2v1/2v2 inside beats a solo trade + a spectator.
+    // partner band-engaged (radius+4, v33 flicker lesson — the inside
+    // partner orbits dC6-8); threat scope via 1200t armour memory too
+    // (roaming flank MBTs drop out of the 320t commitThreat window).
+    // Scope (house-gate bisect): missile/engineer/APC-pocket pictures
+    // keep the v39 band sync — joining there drives into the missile
+    // band-kill window (hunter 147926525) or the repair pocket
+    // (holder 3337565728). Pure-MBT split pictures join.
+    const join40 = !!(centre && dHome > centre.radius && dHome <= centre.radius + FP * 16 && hpFrac >= 0.7 && (commitThreatN >= 2 || armourMem40 >= 3) && ctx.enemyArmourInCentre <= 2 && !ctx.memList.some(m => (m.kind === "missile" || m.kind === "engineer") && tickNow - m.last < 400) && !ctx.memList.some(m => m.kind === "apc" && tickNow - m.last < 400 && dist(m.x, m.y, centre.x, centre.y) <= centre.radius + FP * 16) && friends.some(f => f.id !== u.id && f.kind === "mbt" && dist(f.x, f.y, centre.x, centre.y) <= centre.radius + FP * 4 && f.hp / f.maxHp < 0.95));
     // v30: bleeding while sync-waiting in missile range is worse than
     // committing — if this MBT has lost 30+ hp during the wait and
     // support is within 300t, break the block and drive in (f199
@@ -2295,7 +2347,7 @@ function mbtLogic(u, order, ctx) {
     // holder vacated ~t850 — emptyDur crosses 150 at ~t825, so the exemption
     // still commits into the vacating centre there, and in 88c9 it commits
     // ~300t earlier than the recorded t1152 entry).
-    const regroup = ((bal.eN >= 2 && ctx.supportETA > 150 && hpFrac > 0.35 && !(soleInside && centreLeak && hpFrac >= 0.3)) || crippled) && !crippledContest && !crippledBand && !(leakEmergencyCommit && ctx.centreEmptyDur > 150) && !stallBreak && !pairedEntryBreak && !splitEntry37 && !fireBreak30 && !pair31Sync && !iSearch && !iRelieve && !emergencyHunt;
+    const regroup = ((bal.eN >= 2 && ctx.supportETA > 150 && hpFrac > 0.35 && !(soleInside && centreLeak && hpFrac >= 0.3)) || crippled) && !crippledContest && !crippledBand && !(leakEmergencyCommit && ctx.centreEmptyDur > 150) && !stallBreak && !pairedEntryBreak && !splitEntry37 && !fireBreak30 && !join40 && !pair31Sync && !iSearch && !iRelieve && !emergencyHunt;
     // v8: an MBT already in the edge band must drive in against a lone or weakened
     // holder — orbiting at dC8-9 scores 0 while the holder scores 4/tick (efa g2
     // pattern). The commit gate still protects against 2+ healthy armour.
@@ -2390,7 +2442,7 @@ function mbtLogic(u, order, ctx) {
         const rr = centre.radius * 0.85;
         goal = [centre.x + (centre.x - u.x) / dHome * rr, centre.y + (centre.y - u.y) / dHome * rr]; arriveR = FP * 0.8;
       } else { goal = ptAt(1, centre.radius * 0.85); arriveR = FP * 0.8; }
-    } else if (weakHolder && hpFrac > 0.45 && homeOb === centre) {
+    } else if (weakHolder && hpFrac > 0.45 && homeOb === centre && !join40) {
       goal = [weakHolder.x, weakHolder.y]; arriveR = FP * 3;
     } else if (crippledContest) {
       // edge-hug contest at 0.92r: inside the radius (stops scoring), maximally far
@@ -2429,7 +2481,7 @@ function mbtLogic(u, order, ctx) {
         if (ct) { goal = ct; arriveR = FP * 1.2; }
       }
       if (myTarget && dTgt < 24) reverse = true;
-    } else if ((centreLeak || ctx.scoreFrozen || ctx.centreVacant || (ctx.lastStand && ctx.centreState && ctx.centreState.owner === 1 - SIDE)) && (!ctx.usInCentre || ((pairedEntryBreak || splitEntry37) && !fMbtInside37 && partnerWait37)) && homeOb === centre && (ctx.supportETA <= syncEta || leakEmergencyCommit || !ctx.otherMbtAlive || stallBreak || pairedEntryBreak || splitEntry37 || fireBreak30)) {
+    } else if ((centreLeak || ctx.scoreFrozen || ctx.centreVacant || (ctx.lastStand && ctx.centreState && ctx.centreState.owner === 1 - SIDE)) && (!ctx.usInCentre || join40 || ((pairedEntryBreak || splitEntry37) && !fMbtInside37 && partnerWait37)) && homeOb === centre && (ctx.supportETA <= syncEta || leakEmergencyCommit || !ctx.otherMbtAlive || stallBreak || pairedEntryBreak || splitEntry37 || fireBreak30 || join40)) {
       // drive INTO the radius: contesting stops the bleeding even before the trade is won.
       // v8: also when the centre is merely empty/contested (scoreFrozen, nobody
       // scoring) — band-trading at dC9-11 vs a missile draft for 900t lost the hp
@@ -2442,7 +2494,7 @@ function mbtLogic(u, order, ctx) {
       if (ctx.enemyArmourInCentre >= 3 && ctx.fArmourNearCentre <= 2 && friends.some(f => f.kind === "scout")) {
         goal = ptAt(1, FP * 12); arriveR = FP * 1.5;
         if (myTarget && dTgt < 16) reverse = true;
-      } else if ((pairedEntryBreak || splitEntry37) && partnerWait37 && tickNow < centreOpens + 250 && dHome <= centre.radius + FP * 9 && friends.some(f => f.id !== u.id && f.kind === "mbt" && dist(f.x, f.y, centre.x, centre.y) > dHome + FP * 2)) {
+      } else if (!join40 && (pairedEntryBreak || splitEntry37) && partnerWait37 && tickNow < centreOpens + 250 && dHome <= centre.radius + FP * 9 && friends.some(f => f.id !== u.id && f.kind === "mbt" && dist(f.x, f.y, centre.x, centre.y) > dHome + FP * 2)) {
         // v39 (4fac g2): paired entry still fed the lead MBT solo — it
         // crossed into the parked pair's range ~50t before its partner
         // and ate both volleys (160->20 by t672) while the partner was
@@ -2452,6 +2504,17 @@ function mbtLogic(u, order, ctx) {
         // (partnerWait37, v37 lesson): a partner merely closing keeps
         // the normal sync entry.
         goal = ptAt(1, FP * 7); arriveR = FP * 1.5; speedCap = 0.3;
+      } else if (join40) {
+        // v40: join on the OWN bearing — the centre-point path threads
+        // the partner+holder hull pocket and waypoint-captures for
+        // 150t+ (c4ecc mbt#5 pi0-2 at (71,58) t500-640, never crossed).
+        // An own-side inside tile (r-1) ends the path on this hull's
+        // lane; stuck escalation (flk34 family) as backstop.
+        goal = ptAt(1, -FP * 1); arriveR = FP * 1.2;
+        if (dHome > centre.radius) {
+          if (!s.join40Pos || dist(u.x, u.y, s.join40Pos[0], s.join40Pos[1]) > FP * 2) { s.join40Pos = [u.x, u.y]; s.join40Since = tickNow; }
+          else if (tickNow - (s.join40Since || 0) > 60) { s.navEscalate = 1; s.escMinNext = 0; if (s.path && s.pi < s.path.length - 1) s.pi++; s.join40Pos = [u.x, u.y]; s.join40Since = tickNow; }
+        }
       } else {
         goal = [centre.x, centre.y]; arriveR = FP * 2.0;
       }
@@ -2684,7 +2747,7 @@ function mbtLogic(u, order, ctx) {
   // with an armour target in range, steer the hull front toward the
   // target between volleys (turret aims independently); reversing
   // straight back with front to the threat is the same steer.
-  if (myTarget && tgtIsArmour && dTgt <= 30 && homeOb === centre && dHome <= centre.radius + FP * 4 && !huntArty && ctx.enemyArmourInCentre >= 1 && (armourMemN36 >= 3)) {
+  if (myTarget && tgtIsArmour && dTgt <= 30 && homeOb === centre && dHome <= centre.radius + FP * 4 && !huntArty && ctx.enemyArmourInCentre >= 1 && (armourMem40 >= 3 || (armourMem40 >= 2 && ctx.armourOnlySeen34 && ctx.flankLeakUnknown34))) {
     // Steer to the front-arc edge nearest the nav goal bearing: full
     // target-facing collapsed both MBTs onto one bearing line (4fac g1:
     // queue at d5/d3, rear hull lane-blocked, 1 gun effective, centre
