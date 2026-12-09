@@ -1,187 +1,12 @@
-// racun-hemat controller v37 for battle.training Armor, Season 3 (s3.0.1).
-// v37 (2026-12-09, v36 debut 5b17 0-2 vs 3MBT split): one MBT held
-// centre, two on flanks (dC~29) — every v36 entry path keys on 2+
-// MBTs INSIDE or empty centre, so regroup+commitBlocked stalled the
-// pair 1200t at dC15-25 scoring 0; holder survived hp4/hp51. Fix:
-// splitEntry37 paired entry vs holder alone in band; drive-in usC
-// gate counts armour-inside not scout-inside (mutual-stall scoped);
-// band-MBT localHop36 widening.
-// v36 (2026-12-09, v35 live sets b43a4a4d4268 vs tora168 2xmissile+2xdrone,
-// 5a97edbac4f5 vs missile+mbt+drone+scout): MISSILE-GRIND family.
-// (1) 5a97: healthy MBTs sat lane-blocked at d3-9 for 250-640t
-// (laneBlk35 pinned 80) — the centre forest row puts 4 forest tiles on
-// the grazing sight line; advancing along the axis never clears it and
-// the v35 ring is crippled-only. Fix: localHop36, a <=7t perpendicular
-// hop to a verified clear-lane point, gated to sustained blocks
-// (blk>=50), single-armour band+memory, post-open, staying within
-// homeOb radius+3t. (2) b43a: missile contacts flickered at d26-30
-// while hunting MBTs ran at full speed — speedGate/notAligned ate
-// every window (1 shell/game). Fix: hunt the live missile position,
-// settle (speedCap 0.3) inside 30t with a clear lane, soft fire gate
-// to 30t while hunting — armour-free drafts only. (3) b43a scouts died
-// t345-465 to drone-spotted locks: pre-open cover staging + missile
-// pacing + flank break-off vs missile+drone, armour-free only.
-// Gates: b43a/5a97/4732 warm@300 WIN; regressions 28/28 WIN warm@300
-// and @0 (4732 g2 @0 competitive survival, = v35); house 310-10-0;
-// starter 79-1; perf p99 parity with v35 same-conditions.
-// v13 (2026-12-08, cup monitor 18:46 WIB; replays m_36135186545f g1/g2 v12-era,
-// m_9deb55a3be4d g2 v11-era): CENTRE-EMPTY-DURING-FLANK-DISPATCH family. (1) The
-// sole centre occupier took the forest-paralysis lane chase toward a flank
-// holder 30t away (lane blocked by centre forest), emptied the w4 centre for
-// 427t+472t while both w1 flanks scored, never fired — ~3600 foregone centre
-// points, lost by 905. Fix: centre floor — sole occupier never chases a target
-// >radius+10t from centre (near-centre blind-contest/stalemate chases intact);
-// a vacant centre (state empty, nobody inside) drives MBTs in immediately
-// instead of waiting 240t for scoreFrozen (scout recall stays on the v12
-// centreEmergency path: instant scout recall + vacant handover flipped two
-// starter seeds by elimination, bisected out). (2) Secondary dispatched to a
-// flank while the centre primary held at hp42->7; primary died, centre bled
-// 232t during the recall drive. Fix: dispatch floor — MBT flank candidates
-// require a remaining centre holder >=40% hp (no memory-window escape: the
-// wide window reads 0 exactly when closing armour is beyond sensor/LOS);
-// concurrent flank tasks capped at friends-1 so one unit always staffs centre.
-// (3) Scout flank task chased the sweeping 0.92r goal outside a rock-walled
-// flank at 10-14t for 600t+, contest never registered. Fix: static 0.92r
-// edge point on the approach bearing until inside (fixed goal, no sweep lag,
-// no point-blank centre drive), scout-scaled nav-fail deadline (dist*6,
-// radius+3). All v12 doctrine intact. Gate: house 303-17, hunter 70-10,
-// starter 76-4; 3613 g1 vacant 476->0, g2 2007->395; m_b966 flips kept.
-// v12 (2026-12-08, cup loss m_b966ff2b7fa6 vs omega-vanguard 0-2): v11 regression —
-// last unit parks again, two mechanisms. (1) g1 BLIND CONTEST: building height on
-// the centre tiles blocks LOS; our sole MBT orbited inside the radius west of the
-// block while the hp49 holder sat 3t east of it, unseen for 2800t — memory
-// expired, turret frozen at a stale bearing, zero shells fired, flanks bled.
-// Fix: blind-contest recovery — at/inside a contested/enemy centre with no
-// contact near centre for 240t+, cross to the far-side edge of the radius (A*
-// routes around the blocker, LOS clears, normal fire logic kills the holder).
-// (2) g2 IMMORTAL FLANK TASK: the sole MBT's flank#2 task never cancelled (the
-// centre-threat cancel is memory-based and the centre holder sat beyond sensor
-// range; nav-fail needs dist>radius+6) and its 0.92r edge-hug orbit goal was
-// chased from outside the radius for 2846t while centre w4 bled. Fix: last-stand
-// centre preemption (<=2 units + enemy-owned centre + nobody inside -> MBT flank
-// task cancels; drive-in gate accepts enemy-owned centre in last-stand), flank
-// edge-hug orbit only once inside the radius (outside -> static 0.92r edge
-// point). NOTE: v11's pi-stall breaker is unreachable under repath churn (pi=0
-// reset <=140t vs 260t window); goal-progress breaker variants all failed the
-// hunter gate (band-kiting/endgame repositioning also shows <1t goal progress,
-// any firing cost 3-4 hunter games) — v12 ships doctrine fixes only, nav
-// unchanged from v11. Gate: house 302-18 (94.4%, = v11), starter 75-5 (= v11);
-// m_b966 g1 injection flips 0-4837 -> 10176-4378 win, g2 wins; earlier
-// last-stand/flank injections identical to v11.
-// v11 (2026-12-08, cup monitor 16:16 WIB; replays m_5bc3db2cea1f g1, m_292ad1605d26 g2,
-// m_a9c58dd94bd8 g2): last-unit parked + centre sole-hold family. Root cause is NOT
-// doctrine (fresh-state v10 contests centre correctly) but a waypoint-acceptance
-// ORBIT in path following: scout turning radius 0.96t (forest speed) / MBT 3.35t
-// exceeds the fixed 0.8t waypoint acceptance; when segClear kills the +2 lookahead
-// near impassable tiles, the pursuit point sits inside the turning circle and the
-// unit circles it forever (5bc scout#7: heading spinning full-lock ~3000t at dC28,
-// goal centre/flank the whole time; 292a MBT#6 shuffle at dC21). All v10 recoveries
-// are blind to orbiting: stuck-escape (unit moves >1.2t), wedge-breaker (no blocked
-// events), progress watchdog (repath churn + stone captures reset stepCycles).
-// Fixes: (B) pi-stall breaker — pi unchanged >260t with >6t travelled and <1.5t
-// displacement bans the waypoint tile (400t), skips it, caps speed 0.5 for 60t and
-// forces a repath, so an orbit breaks in ~300t instead of ~3000t; (C) last-stand
-// fallback (<=2 units; scout branch sole-unit only, MBT branch sole-armour only —
-// 2-unit endgames keep v10 doctrine exactly): sole scout contests centre edge-hug
-// vs a single holder (flee-to-flank on close armour, rotate back), scores an empty
-// flank vs 2+ holders; sole MBT keeps contesting, flank-scores only when crippled
-// vs 2+ healthy holders or protecting a flank-defensible lead. NOTE: speed-aware
-// waypoint acceptance was tried and REJECTED by the gate (house 293-27, brawler
-// 72-8 vs v10 303-17 / 78-2; MBT-only acceptance 300-20) — the 0.8t acceptance
-// stays; the pi-stall breaker alone carries the orbit fix.
-// v10 (2026-12-08, cup monitor 15:46 WIB; replays m_292ad1605d26, m_a9c58dd94bd8,
-// m_14da7fd2e649): v9's flank task existed but never landed — (A) waypoint wedge
-// loop: repeated blocks against one corner-clipped path waypoint repathed into
-// the same corner for 900t+ (14da tasked MBT; 292a sole MBT parked at dC22);
-// (B) scout flank-task goal overwritten by flank/support duty branches;
-// (C) sole-MBT task self-cancelled when its departure emptied the centre;
-// (D) centreEmergency vetoed flank dispatch for whole games. Fixes: ban the
-// blocked waypoint tile after 3 blocks, scout task precedence, MBT task cancels
-// only on real centre threat, scout flank dispatch under 300t+ emergency.
-// v9 flank-contest fix (cup monitor 2026-12-08 13:47 WIB; replays m_3cc0b4efff59,
-// m_849966d10f96, m_95c5128487f8): enemy APC sole-holds a flank scoring weight*2
-// (APC mult = centre rate) for 4000+ ticks, incl. ~3500t at 3v1, while every v8
-// duty stays centre-bound — flankLeak was computed but never assigned, the flank
-// holder itself kept centreSecure false via the wide window, and the flank scout
-// duty dies with the first scout death. v9: sticky flank-contest task — sustained
-// flank leak + safe centre dispatches the secondary MBT (else flank/support scout,
-// else centre scout with MBT relief) to drive in, contest and kill the holder;
-// clears on holder death or centre emergency; nav-fail blacklist after 700t.
-// v8 debut-failure fix (live replay m_f99d3514a66a g2 vs cashflow-grid 3xMBT,
-// re-simulated + state-injected 2026-12-08): centre scout died ~t1550, flank scout
-// inherited centre duty but never re-contested for 3050t; crippled sole MBT (hp35)
-// sat at its rally point firing 0 shells in 1200t. Root causes: (1) A* partial
-// paths ended at a ridge face (cap 1100 + weak heuristic 6) and the watchdog's
-// via-routing picked the FLANK spot tile (no progress constraint), resetting the
-// escalation on arrival — a flank<->ridge loop; (2) the crippled-regroup branch
-// outranked contest + lane-clearing forever, parking the last armour at a
-// lane-blocked rally while centre scored 4/tick. v8: stronger A* heuristic +
-// partial-path escalation (cap x3 repath), progress-filtered via routing with
-// no-repeat vias, crippled sole-armour edge-hug contest with lane-clearing,
-// edge-band drive-in vs a lone/weakened holder, flank-scout commit on a
-// long-empty leaking centre.
-// v7 staggered-entry fix (live replays m_cd05f2a37497 g1/g2 vs lantern-squad
-// mbt+missile+drone+scout, m_ec01b63373a1 g2 mirror): units entered centre one at a
-// time and died piecemeal. cd05 g1 entry ticks: scout#8 t201 (died t234), secondary
-// MBT t404 hp135 (died t537 vs MBT+missile+drone-spotted fire), primary MBT t759 —
-// 355t gap (g2: 562t). Causes: (1) pre-open staging was primary-only, the secondary
-// used the post-open branch and drove into the radius alone; (2) no rally/ETA sync —
-// route lengths differ per spawn/bearing; (3) the primary oscillated ~450t at a tight
-// stage pocket (watchdog lived in the post-open branch only; stepping-stone picked
-// tiles behind it); (4) support was judged by distance alone (primary 17-26t away
-// but LoF-blocked by the chokepoint forest) and disengage fell back inside enemy
-// weapon range; (5) centre scout died pre-open, losing anti-air/vision (drone spotted
-// all game, missile hp90 untouched 2/2); (6) lane-block sidestep reset on any single
-// unblocked tick (ec01 g2: primary lane-blocked 782/1584 ticks, 6 shells).
-// v7: both MBTs stage pre-open; commit gated on support readiness (other MBT inside,
-// ETA<=70t, or <=26t with clear lane to centre); regroup to stage point when alone vs
-// 2+ armour with support far; staging watchdog + forward-only stepping-stone; scout
-// stages with MBTs pre-open and shadows the drone under armour cover; cumulative
-// lane-block counter + verified-clear-lane sidestep + separated MBT orbit bearings;
-// secondary hunts the missile while the primary trades.
-// v5 MBT-stall fix (live replays m_b584d50924cc g1, m_bf13973aabdb g1, m_a228b1e4aa82 g2,
-// re-simulated 2026-12-08): three faces of one failure — the MBT stops contesting centre
-// while still alive.
-//  b584 g1: secondary MBT left centre for flank duty while centre read "secure" (enemy
-//  armour at dC21 outside the 14-tile memory window), then wedged on a building at (43,63)
-//  returning: full throttle, blocked=true, position frozen 2800 ticks. A* tile-centre
-//  paths along walls give 0.5-tile clearance but the MBT hull radius is 0.6 — those
-//  corridors are hull-impassable; backoff + stuck-escape (goal beyond the wall, tile
-//  checks pass) looped forever. Primary died 1v2 at centre meanwhile.
-//  bf139 g1: both MBTs crawled/wedged in terrain at dC30 for ~1500 ticks (throttle 0.25,
-//  full-lock steering, blocked episodes) while the enemy held centre; first shells fired
-//  at t2182. Same navigation wedge, slower variant.
-//  a228 g2: solo MBT halted at the edge point and traded stationary 1v2; disengage only
-//  fired below 62% hp (too late), own scout blocked its firing lane early (7 shells all
-//  game), died t1086 with the enemy holder at hp60.
-// v5 fixes: hull-clearance A* (chamfer distance transform; ban tiles with clearance below
-// hull radius, penalise tight tiles) + wedge memory (blocked tiles get a temporary cost
-// spike and force repath; escape goals must have hull clearance) + progress watchdog (an
-// MBT that fails to close on a leaking centre for 260 ticks rotates its approach bearing
-// and bans its current corridor) + centre-contest aggression (drive INTO the radius on a
-// leak; finish a weakened centre holder instead of band-trading) + moving trade (orbit
-// while outnumbered or reloading instead of halting stationary; disengage at 80% hp with
-// a lateral fallback; fire-on-move widened) + secondary MBT stays at centre unless centre
-// is held, quiet on a wide memory window, and the primary is healthy.
-// v4 post-MBT-death collapse fix (live replays m_ac53823a9dd9 g1/g2, m_e16f87ace175 g1,
-// m_718f3d7a2e48 g2 — re-simulated 2026-12-08):
-//  g1: centre sat EMPTY t500-1950 while both sides hovered outside the radius; our MBT died
-//  in a 1v2 band trade (t889), the spotter scout hovered at a spot tile because leak-contest
-//  only triggers on "held", died t1401, and after its death the centre leak had NO assigned
-//  contester (v3 roles were array-index based) while a lone hp120 MBT held centre 2000+ ticks.
-//  g2: MBT advanced pre-open into 2 MBTs, fired 4 shells, died t434; the holder scout then
-//  ABANDONED a held centre to rotate to the far flank and died; the surviving scout parked at
-//  a flank stage point for 1500+ ticks (score frozen 668) while centre sat empty, and the
-//  artillery was hunted down fleeing in a straight line (arty 0.10 tiles/tick cannot outrun
-//  an MBT at 0.175).
-// v4 doctrine: persistent duty assignment by nearest alive unit (survives deaths); centre
-// OCCUPATION from tick ~470 (a friendly unit lives inside the radius — contesting or holding,
-// never abandoning a held centre for a flank); MBT armour-balance disengage + fire-on-move;
-// artillery ring-kite around centre with sweeping blind fire; score-freeze breaker.
-// A* nav, focus fire w/ leading, lock-breaking cover and score-aware endgame from v3.
-//
-// Draft: see DRAFT_PICK (12 points).
-
+// racun-hemat controller v38 for battle.training Armor, Season 3 (s3.0.1).
+// v38 (2026-12-09, v37 debut e714 0-2 vs 2MBT mirror, nature map): MBTs
+// crawled the SE corridor pre-open (rush33 transit aids were city/bridge-
+// only) reaching dC47-49 at open vs enemy dC4-12; fA=1 gated every entry
+// break off (pEB needs 2+ inside, split37 needs band==1; e714 had 1 inside
+// + 1 band MBT), #5 edge-entered solo vs the pair and died. Fixes:
+// rush38 far-transit aids (partner-wait scoped), bandEntry38 (MBT-only
+// band pair), edgeEnter solo ban vs ctN>=2, far blocked MBT closes to
+// rally ring. Prior version history: see tuning notes v13-v37.
 const FP = 65536;
 const FULL = 4096;
 const DRAFT_PICK = ["mbt", "mbt", "scout", "scout"];
@@ -607,7 +432,10 @@ function moveToward(u, goal, arriveR, order, opts) {
   // (MBT, homeOb=centre, pre-open) so centre/flank trades post-open
   // stay v32-exact.
   const rush33 = !!opts.rush33;
-  const flankNav = (!!s.flankNav && (d <= FP * 22 || s.navEscalate || (s.partialN || 0) >= 1 || onFullPath)) || rush33;
+  // v38 (e714): rush38 = rush33 transit aids for far transit any family
+  // (nature-map corridor crawl left MBTs dC47-49 at open vs enemy dC4-12).
+  const rush38 = rush33 || !!opts.rush38;
+  const flankNav = (!!s.flankNav && (d <= FP * 22 || s.navEscalate || (s.partialN || 0) >= 1 || onFullPath)) || rush38;
   if (d <= arriveR) { order.throttle = 0; s.stuckSince = tickNow; s.anchorX = u.x; s.anchorY = u.y; return true; }
   // v3 stuck-escape: if we have barely moved for ~2 s while trying to drive, break out
   // toward open ground and force a fresh path (wedged-hull loop fix)
@@ -843,7 +671,7 @@ function moveToward(u, goal, arriveR, order, opts) {
   // the 0.25/0.6 turn throttles halve average speed in waypoint-dense
   // corridors (41bc MBTs averaged ~0.09 t/tick vs the rush's 0.12);
   // abeam capture absorbs the wider turning radius.
-  let thr = rush33
+  let thr = rush38
     ? (Math.abs(dd) > 700 ? Math.round(FP * 0.5) : Math.abs(dd) > 300 ? Math.round(FP * 0.85) : FP)
     : (Math.abs(dd) > 700 ? Math.round(FP * 0.25) : Math.abs(dd) > 300 ? Math.round(FP * 0.6) : FP);
   order.throttle = Math.round(thr * cap) * (opts && opts.reverse ? -1 : 1);
@@ -2384,6 +2212,8 @@ function mbtLogic(u, order, ctx) {
       if (m.kind === "missile" && d37 <= centre.radius + FP * 34) missileRing37 = true;
     }
     const splitEntry37 = !!(commitThreatN >= 2 && enemyMbtInCentre34 === 1 && bandArmour37 === 1 && !missileRing37 && ctx.fArmourNearCentre >= 2 && s.commitWaitSince && tickNow - s.commitWaitSince > 45 && tickNow < centreOpens + 600);
+    // v38 (e714 g1): 1 MBT inside + 2nd MBT in band — pEB needs 2+ inside,
+    // split37 needs band==1; neither fired, #5 entered solo and died.
     // v37 (5b17 g2): a lone scout contesting inside made usInCentre
     // true and blocked drive-in while pEB fired from t580; MBT#2 died
     // ganged at dH17. Scout contest != armour presence.
@@ -2617,6 +2447,9 @@ function mbtLogic(u, order, ctx) {
       // disengage never fired because this branch precedes it). Fall back to
       // the rally point (r+14) until support is actually close.
       if (bal.eN >= 2 && myTarget && dTgt <= 30) { goal = rallyPt; arriveR = FP * 1.5; if (dTgt < 24) reverse = true; }
+      // v38 (e714): far blocked MBT closes to rally ring — sync wait at the
+      // band (fA<=30t), not spawn distance (kept fA=1, breaks gated off).
+      else if (dHome > homeOb.radius + FP * 20) { goal = rallyPt; arriveR = FP * 1.5; }
       else { goal = stageGoalFor(); arriveR = FP * 1.5; }
       if (myTarget && tgtIsArmour && lineBlocked(u.x, u.y, myTarget.x, myTarget.y)) {
         const ct = clearLaneTile(myTarget.x, myTarget.y);
@@ -2806,7 +2639,7 @@ function mbtLogic(u, order, ctx) {
   } else {
     moveToward(u, enemySpawnPt, FP * 4, order, {});
   }
-  if (goal && !huntArty) moveToward(u, goal, arriveR, order, { reverse, speedCap: reverse ? 0.85 : speedCap, friends, rush33: !commitPhase && homeOb === centre && !myFlankTask && (MAP.family === "city" || MAP.family === "bridge") });
+  if (goal && !huntArty) moveToward(u, goal, arriveR, order, { reverse, speedCap: reverse ? 0.85 : speedCap, friends, rush33: !commitPhase && homeOb === centre && !myFlankTask && (MAP.family === "city" || MAP.family === "bridge"), rush38: homeOb === centre && !myFlankTask && dHome > centre.radius + FP * 18 && bal.eN === 0 && friends.some(f => f.id !== u.id && f.kind === "mbt" && (unitState.get(f.id)?.commitWaitSince || 0) > 0) });
 
   // weapons: fire on the move at close range (dispersion ±3.5° is acceptable inside 22
   // tiles; v3's halt-only rule left the g2 MBT with 4 shells fired before death).
