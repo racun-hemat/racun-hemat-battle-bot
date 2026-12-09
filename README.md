@@ -34,9 +34,8 @@ Local gate before every upload: a 320-game house-bot suite and 80 house-starter 
 
 ## Cup record
 
-<!-- Fill at submission time from the live bot page / cup monitor. -->
-- Rated cup sets: [SETS] / 100
-- Rating: [RATING] (house-starter: [STARTER])
+- Rated cup sets: 100 / 100
+- Rating: 1157 (house-starter: 919)
 - Controller version: v41 (`ver_4d924efbdac4`)
 
 ## License
