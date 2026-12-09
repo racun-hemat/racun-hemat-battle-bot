@@ -1,12 +1,14 @@
-// racun-hemat controller v38 for battle.training Armor, Season 3 (s3.0.1).
-// v38 (2026-12-09, v37 debut e714 0-2 vs 2MBT mirror, nature map): MBTs
-// crawled the SE corridor pre-open (rush33 transit aids were city/bridge-
-// only) reaching dC47-49 at open vs enemy dC4-12; fA=1 gated every entry
-// break off (pEB needs 2+ inside, split37 needs band==1; e714 had 1 inside
-// + 1 band MBT), #5 edge-entered solo vs the pair and died. Fixes:
-// rush38 far-transit aids (partner-wait scoped), bandEntry38 (MBT-only
-// band pair), edgeEnter solo ban vs ctN>=2, far blocked MBT closes to
-// rally ring. Prior version history: see tuning notes v13-v37.
+// racun-hemat controller v39 for battle.training Armor, Season 3 (s3.0.1).
+// v39 (2026-12-09, v38 cup loss 4fac 0-2 vs 3MBT split): centre trade
+// lost on hull facing — armour [20,10,4] vs 45-dmg shells (front 25,
+// side 35, rear 41); the parked pair faced our approach (our hits 25)
+// while our orbit/reverse presented side+rear (their hits 35/41), and
+// the lead MBT ate both volleys solo on entry. Fixes: front-arc-edge
+// hull steer in the centre trade (scoped to 3+ armour memory — unscoped
+// flipped starter mirror seeds), paired-entry sync hold (time-boxed to
+// opens+250; unscoped deadlocked past the pEB window), crippled-band
+// clear-lane fire vs scout-contested centre, disengage settle on a
+// finishable target. Prior version history: see tuning notes v13-v38.
 const FP = 65536;
 const FULL = 4096;
 const DRAFT_PICK = ["mbt", "mbt", "scout", "scout"];
@@ -2269,7 +2271,14 @@ function mbtLogic(u, order, ctx) {
     // bleed loses the game regardless.
     const myLead = o.score[SIDE] - o.score[1 - SIDE];
     const crippledContest = crippled && soleArmour && centreLeak && homeOb === centre && (bal.eN <= 1 || holderWeak || friends.some(f => f.kind === "scout") || myLead < 0);
-    const crippledBand = crippled && soleArmour && centreLeak && homeOb === centre && !crippledContest;
+    // v39 (4fac g2): centre contested by our scout (not leaking) left the
+    // sole crippled MBT in regroup — it rallied at r+14 lane-blocked for
+    // 3000t, 1 shell hit in 18 fired, while the flank bled 2/tick to a
+    // hill-lock loss. A scout-carried contest + enemy armour inside +
+    // score deficit is the crippledBand picture (band-fire with a clear
+    // lane), not a rally: preserving 20hp that never fires loses anyway.
+    const scoutContest39 = !!(centre && ctx.enemyArmourInCentre >= 1 && myLead < 0 && friends.some(f => f.kind === "scout" && dist(f.x, f.y, centre.x, centre.y) <= centre.radius));
+    const crippledBand = crippled && soleArmour && (centreLeak || scoutContest39) && homeOb === centre && !crippledContest;
     // v24: regroup must yield to a leak-emergency commit once the centre has
     // sat uncontested under that emergency. m_88c9c5df4a3b (v23 public debut,
     // 0-2 vs rezz-armor): both scouts dead, centre held by 2 MBTs,
@@ -2401,7 +2410,12 @@ function mbtLogic(u, order, ctx) {
         const ct = (((myTarget.kind === "mbt" || myTarget.kind === "apc") && bal.eN <= 1 && !ctx.missileMem && !ctx.missileThreat && hpFrac < 0.35 && myLead < 0) ? clearLaneRing35(myTarget.x, myTarget.y) : null) || clearLaneTile(myTarget.x, myTarget.y, true);
         goal = ct || ptAt(1, FP * 3); arriveR = FP * 1.2;
       } else { goal = ptAt(1, FP * 3); arriveR = FP * 1.5; }
-      if (myTarget && dTgt < 16) reverse = true;
+      // v39: settle to fire — reversing at dTgt<16 kept the hull at speed
+      // and the speed/aim gates ate its volleys (4fac g2: 1 hit in 3000t).
+      // With a live armour target in range the band trade only happens
+      // from a settled hull; the reverse stays for soft/no-target cases.
+      if (myTarget && (myTarget.kind === "mbt" || myTarget.kind === "apc") && dTgt <= 30) speedCap = 0.25;
+      else if (myTarget && dTgt < 16) reverse = true;
     } else if (regroup) {
       goal = rallyPt; arriveR = FP * 1.5;
       // v8: a rally point with a blocked lane is a parking spot, not a firing
@@ -2428,6 +2442,16 @@ function mbtLogic(u, order, ctx) {
       if (ctx.enemyArmourInCentre >= 3 && ctx.fArmourNearCentre <= 2 && friends.some(f => f.kind === "scout")) {
         goal = ptAt(1, FP * 12); arriveR = FP * 1.5;
         if (myTarget && dTgt < 16) reverse = true;
+      } else if ((pairedEntryBreak || splitEntry37) && partnerWait37 && tickNow < centreOpens + 250 && dHome <= centre.radius + FP * 9 && friends.some(f => f.id !== u.id && f.kind === "mbt" && dist(f.x, f.y, centre.x, centre.y) > dHome + FP * 2)) {
+        // v39 (4fac g2): paired entry still fed the lead MBT solo — it
+        // crossed into the parked pair's range ~50t before its partner
+        // and ate both volleys (160->20 by t672) while the partner was
+        // still closing. Hold at the band (r+7, settled so band fire
+        // passes the speed gate) until the partner is within r+8, then
+        // both drive together. Scoped to the mutual-stall paired breaks
+        // (partnerWait37, v37 lesson): a partner merely closing keeps
+        // the normal sync entry.
+        goal = ptAt(1, FP * 7); arriveR = FP * 1.5; speedCap = 0.3;
       } else {
         goal = [centre.x, centre.y]; arriveR = FP * 2.0;
       }
@@ -2471,6 +2495,17 @@ function mbtLogic(u, order, ctx) {
       goal = [fireTile[0] + Math.cos(prad) * lat, fireTile[1] + Math.sin(prad) * lat];
       arriveR = FP * 1.5;
       if (myTarget && dTgt < 16) reverse = true;
+      // v39 (4fac g2): the lateral oscillation + reverse kept the weaker
+      // MBT at speed through the whole centre trade — its volleys died
+      // on the speed/aim gates while the partner traded alone and died
+      // (MBT#1 hp20 fired ~0 effective shells t700-980, MBT#2 died).
+      // When the partner MBT is inside the centre trading and the target
+      // armour is finishable (<=110hp, ~4 shells), settle on the fire
+      // tile and keep firing: the pair's combined dps finishes the
+      // target before the weaker hull's preservation matters.
+      if (homeOb === centre && myTarget && (myTarget.kind === "mbt" || myTarget.kind === "apc") && myTarget.hp <= 110 && dTgt <= 30 && friends.some(f => f.id !== u.id && f.kind === "mbt" && centre && dist(f.x, f.y, centre.x, centre.y) <= centre.radius + FP * 2)) {
+        goal = fireTile; arriveR = FP * 1.5; reverse = false; speedCap = 0.25;
+      }
       // v35: a disengaging MBT whose lane is sustained-blocked oscillates
       // without firing (4732 g2 MBT#5: 247t blocked, died hp34->0); fall
       // back to a verified clear-lane point instead so the trade continues.
@@ -2640,6 +2675,28 @@ function mbtLogic(u, order, ctx) {
     moveToward(u, enemySpawnPt, FP * 4, order, {});
   }
   if (goal && !huntArty) moveToward(u, goal, arriveR, order, { reverse, speedCap: reverse ? 0.85 : speedCap, friends, rush33: !commitPhase && homeOb === centre && !myFlankTask && (MAP.family === "city" || MAP.family === "bridge"), rush38: homeOb === centre && !myFlankTask && dHome > centre.radius + FP * 18 && bal.eN === 0 && friends.some(f => f.id !== u.id && f.kind === "mbt" && (unitState.get(f.id)?.commitWaitSince || 0) > 0) });
+  // v39 (4fac g2): hull facing in the centre armour trade. Armour is
+  // [20,10,4] front/side/rear vs 45-dmg shells: front hit 25, side 35,
+  // rear 41. The parked enemy pair faced our approach (our shells: 25);
+  // our orbit/reverse presented side+rear (their shells: 35/41) — the
+  // trade was lost on facing, not dps (MBT#1 160->20 in 4 volleys,
+  // MBT#2 took two 41 rear hits reversing). In the centre trade zone
+  // with an armour target in range, steer the hull front toward the
+  // target between volleys (turret aims independently); reversing
+  // straight back with front to the threat is the same steer.
+  if (myTarget && tgtIsArmour && dTgt <= 30 && homeOb === centre && dHome <= centre.radius + FP * 4 && !huntArty && ctx.enemyArmourInCentre >= 1 && (armourMemN36 >= 3)) {
+    // Steer to the front-arc edge nearest the nav goal bearing: full
+    // target-facing collapsed both MBTs onto one bearing line (4fac g1:
+    // queue at d5/d3, rear hull lane-blocked, 1 gun effective, centre
+    // contested to a hill-lock loss). Front arc is ANG_FULL/6 (60deg);
+    // holding heading within 54deg of the threat keeps front armour
+    // presented while the orbit geometry (and lane separation) survives.
+    const tgtBear39 = angleTo(u.x, u.y, myTarget.x, myTarget.y);
+    const goalBear39 = goal ? angleTo(u.x, u.y, goal[0], goal[1]) : tgtBear39;
+    const off39 = clamp(angDiff(tgtBear39, goalBear39), -Math.round(FULL / 6 * 0.9), Math.round(FULL / 6 * 0.9));
+    const dd39 = angDiff(u.heading, (tgtBear39 + off39) & (FULL - 1));
+    order.steer = clamp(Math.round((dd39 / spec.turnRate) * FP), -FP, FP);
+  }
 
   // weapons: fire on the move at close range (dispersion ±3.5° is acceptable inside 22
   // tiles; v3's halt-only rule left the g2 MBT with 4 shells fired before death).
