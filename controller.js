@@ -1,4 +1,22 @@
-// racun-hemat controller v13 for battle.training Armor, Season 3 (s3.0.1).
+// racun-hemat controller v36 for battle.training Armor, Season 3 (s3.0.1).
+// v36 (2026-12-09, v35 live sets b43a4a4d4268 vs tora168 2xmissile+2xdrone,
+// 5a97edbac4f5 vs missile+mbt+drone+scout): MISSILE-GRIND family.
+// (1) 5a97: healthy MBTs sat lane-blocked at d3-9 for 250-640t
+// (laneBlk35 pinned 80) — the centre forest row puts 4 forest tiles on
+// the grazing sight line; advancing along the axis never clears it and
+// the v35 ring is crippled-only. Fix: localHop36, a <=7t perpendicular
+// hop to a verified clear-lane point, gated to sustained blocks
+// (blk>=50), single-armour band+memory, post-open, staying within
+// homeOb radius+3t. (2) b43a: missile contacts flickered at d26-30
+// while hunting MBTs ran at full speed — speedGate/notAligned ate
+// every window (1 shell/game). Fix: hunt the live missile position,
+// settle (speedCap 0.3) inside 30t with a clear lane, soft fire gate
+// to 30t while hunting — armour-free drafts only. (3) b43a scouts died
+// t345-465 to drone-spotted locks: pre-open cover staging + missile
+// pacing + flank break-off vs missile+drone, armour-free only.
+// Gates: b43a/5a97/4732 warm@300 WIN; regressions 28/28 WIN warm@300
+// and @0 (4732 g2 @0 competitive survival, = v35); house 310-10-0;
+// starter 79-1; perf p99 parity with v35 same-conditions.
 // v13 (2026-12-08, cup monitor 18:46 WIB; replays m_36135186545f g1/g2 v12-era,
 // m_9deb55a3be4d g2 v11-era): CENTRE-EMPTY-DURING-FLANK-DISPATCH family. (1) The
 // sole centre occupier took the forest-paralysis lane chase toward a flank
@@ -1847,6 +1865,9 @@ function mbtLogic(u, order, ctx) {
   const pair31Partner = myFlankTask && myFlankTask.partnerId != null ? friends.find(f => f.id === myFlankTask.partnerId) : null;
   const pair31Sync = !!(pair31Partner && (ctx.flankTasks || []).some(t => t.unitId === pair31Partner.id && t.idx === myFlankTask.idx));
   const bal = armourBalance(u, ctx);
+  // v36: enemy armour count in memory (hop gating), computed once
+  let armourMemN36 = 0;
+  for (const m of ctx.memList) if ((m.kind === "mbt" || m.kind === "apc") && tickNow - m.last < 400) armourMemN36++;
   // v5: disengage at 80% hp, not 62% — a228's MBT traded stationary 1v2 until 62% and
   // was already dead by the time the fallback mattered
   // v6: a 2v1 can still be a losing trade on hp (a03: our 84+37 vs their fresh 160);
@@ -1960,6 +1981,45 @@ function mbtLogic(u, order, ctx) {
       }
     } else { s.watchD = undefined; }
   }
+  // v36: local clear-lane hop for HEALTHY MBTs in sustained point-blank
+  // lane blocks. 5a97 (v35 live): MBTs at d3-9 from the enemy MBT with
+  // laneBlk35 pinned at 80 for 250-640t — the centre forest row puts 4
+  // forest tiles on the grazing sight line, advancing along the lane
+  // axis never clears it, and the v35 ring is gated to crippled
+  // (hp<35%) losing sole MBTs with no missile memory, so healthy MBTs
+  // oscillated advance/reverse without firing (2-3 shells/game) while
+  // MBT+missile ground them down. A short perpendicular hop (<=7t
+  // travel) moves the sight line off the forest row; candidates are
+  // verified clear against the actual target and must stay within
+  // homeOb radius+3t so the contest/trade position is preserved.
+  // Scored by travel distance (nearest verified hop), 30t cache.
+  const localHop36 = (tx, ty) => {
+    const ck = Math.round(tx / FP) * 1000 + Math.round(ty / FP);
+    if (s.hop36 && s.hop36.k === ck && tickNow - s.hop36.t < 30) return s.hop36.v;
+    let best = null, bd = 1e9;
+    const tryHop = (px, py) => {
+      const trav = distT(u.x, u.y, px, py);
+      if (trav > 7 || trav < 1.5) return;
+      if (homeOb && dist(px, py, homeOb.x, homeOb.y) > homeOb.radius + FP * 3) return;
+      const [ptx, pty] = tileOf(px, py);
+      if (!passAt(ptx, pty)) return;
+      if (lineBlocked(px, py, tx, ty)) return;
+      if (friendlyInLane({ id: u.id, x: px, y: py }, tx, ty, friends)) return;
+      if (trav < bd) { bd = trav; best = [px, py]; }
+    };
+    for (const dirn of [1, -1]) for (const hop of [3, 5, 7]) {
+      const side = (angleTo(u.x, u.y, tx, ty) + dirn * (FULL / 4)) & (FULL - 1);
+      const rad = (side / FULL) * 2 * Math.PI;
+      tryHop(u.x + Math.cos(rad) * FP * hop, u.y + Math.sin(rad) * FP * hop);
+    }
+    for (const off of [0.6, -0.6, 1.2, -1.2]) {
+      const a = angleTo(u.x, u.y, tx, ty) + Math.round(off * FULL / (2 * Math.PI));
+      const rad = (a / FULL) * 2 * Math.PI;
+      tryHop(u.x + Math.cos(rad) * FP * 5, u.y + Math.sin(rad) * FP * 5);
+    }
+    s.hop36 = { k: ck, t: tickNow, v: best };
+    return best;
+  };
   const clearLaneTile = (tx, ty, outsideOnly) => {
     let best = null, bd = 1e9;
     for (const t of homeOb.fireTiles) {
@@ -2169,6 +2229,9 @@ function mbtLogic(u, order, ctx) {
     // the radius while we are its only inside unit and it leaks.
     const fireTile = homeOb.fireTiles[0] || edgePtFor;
     const laneBlockedNow = myTarget && lineBlocked(u.x, u.y, myTarget.x, myTarget.y);
+    // v36: verified hop point for sustained point-blank blocks,
+    // computed once before the goal chain (perf: one search/tick max)
+    const hop36Pt = (myTarget && laneBlockedNow && (s.laneBlk35 || 0) >= 50 && (myTarget.kind === "mbt" || myTarget.kind === "apc") && bal.eN <= 1 && centreOpen && armourMemN36 <= 1 && dTgt <= 16) ? localHop36(myTarget.x, myTarget.y) : null;
     // v13 centre floor: the sole centre occupier must not chase a far target out
     // of the radius. m_36135186545f g1: MBT#5 (sole inside, hp90) took the
     // forest-paralysis lane chase toward flank holder MBT#3 (30t, lane blocked
@@ -2565,7 +2628,22 @@ function mbtLogic(u, order, ctx) {
       // MBT's band and flipped 2802362286/3724842645 (v26 band fire won).
       const losClear27 = missileLive27 && !lineBlocked(u.x, u.y, missileTgt.x, missileTgt.y);
       const close27 = enemyArmourWeak27 && !o.contacts.some(c => (c.kind === "mbt" || c.kind === "apc") && distT(u.x, u.y, c.x, c.y) <= 26);
-      goal = [missileTgt.x, missileTgt.y]; arriveR = missileIsCentreHolder || (close27 && !losClear27) ? FP * 8 : FP * 20;
+      // v36: hunt the LIVE missile position when contact exists (the
+      // memory point goes stale as the missile kites — b43a: MBTs
+      // chased stale points at full speed, contact flickered at
+      // d26-30 with speed 9500-12500, speedGate/notAligned ate every
+      // firing window, 1 shell per game). With a live contact inside
+      // 30t and a clear lane, settle (speedCap) so the fire gate
+      // passes instead of running past the shot.
+      const huntPt36 = (missileLive27 && armourFree) ? [missileLive27.x, missileLive27.y] : [missileTgt.x, missileTgt.y];
+      goal = huntPt36; arriveR = missileIsCentreHolder || (close27 && !losClear27) ? FP * 8 : FP * 20;
+      if (missileLive27 && losClear27 && armourFree && distT(u.x, u.y, missileLive27.x, missileLive27.y) <= 30) { speedCap = 0.3; arriveR = FP * 14; }
+    } else if (myTarget && laneBlockedNow && dTgt <= 16 && (s.laneBlk35 || 0) >= 50 && (myTarget.kind === "mbt" || myTarget.kind === "apc") && bal.eN <= 1 && centreOpen && armourMemN36 <= 1 && !floorChaseBlocked && hop36Pt) {
+      // v36: sustained point-blank block — perpendicular verified hop
+      // instead of advancing along the blocked axis (5a97: the grazing
+      // sight line crossed a 4-tile forest row at every point on the
+      // axis; the advance/reverse oscillation fired 2-3 shells/game).
+      goal = hop36Pt; arriveR = FP * 1.2;
     } else if (myTarget && laneBlockedNow && dTgt >= 4 && !floorChaseBlocked) {
       // forest paralysis breaker: a blocked lane at point-blank must ADVANCE until fewer
       // than 4 forest tiles cross it (replay: both MBTs sat at dC5 for 2900 ticks, hp and
@@ -2579,8 +2657,11 @@ function mbtLogic(u, order, ctx) {
         goal = ct || ptAt(1, FP * 3); arriveR = FP * 1.2;
         if (dTgt < 16) reverse = true;
       } else { goal = [myTarget.x, myTarget.y]; arriveR = FP * 3.5; }
-    } else if (myTarget && dTgt < 12 && tgtLive) {
+    } else if (myTarget && dTgt < 12 && tgtLive && !(laneBlockedNow && (s.laneBlk35 || 0) >= 50 && centreOpen && bal.eN <= 1 && armourMemN36 <= 1)) {
       // point-blank with a clear lane: reverse toward the edge point, front armour forward
+      // (v36: lane-blocked point-blank vs a single armour must not
+      // reverse-oscillate — it falls through to the hop branch;
+      // vs 2+ armour the v35 reverse stays, 4732 g1 margin)
       goal = edgePtFor; arriveR = FP * 1.2; reverse = true;
     } else if (myTarget && dTgt <= 30 && dHome <= homeOb.radius + FP * 2) {
       // in position and in band: halt to shoot unless the lane is blocked.
@@ -2592,7 +2673,11 @@ function mbtLogic(u, order, ctx) {
         if (floorChaseBlocked) { goal = occupierGoal(u, homeOb, false, primary ? 0 : 0.55); arriveR = FP * 1.0; }
         else { goal = [myTarget.x, myTarget.y]; arriveR = FP * 3; }
       } else if (laneBlockedNow) {
-        if (floorChaseBlocked && (s.laneBlockN || 0) < 40) {
+        if ((s.laneBlk35 || 0) >= 50 && (myTarget.kind === "mbt" || myTarget.kind === "apc") && bal.eN <= 1 && centreOpen && armourMemN36 <= 1 && dTgt <= 16 && hop36Pt) {
+          // v36: healthy-MBT sustained block — local verified hop
+          // (the v35 ring below stays crippled-only for long blocks)
+          goal = hop36Pt; arriveR = FP * 1.2;
+        } else if (floorChaseBlocked && (s.laneBlockN || 0) < 40) {
           // hold inside; the laneBlockN>=40 clear-lane shift below still runs
           // (its candidates are in-radius edge points first)
           goal = occupierGoal(u, homeOb, false, primary ? 0 : 0.55); arriveR = FP * 1.0;
@@ -2786,7 +2871,13 @@ function mbtLogic(u, order, ctx) {
     // v5: creep-orbit speeds (<4500 FP ≈ 0.07 t/t) still fire inside 22 tiles — s3 move
     // dispersion ±3.5° is ~1.3 tiles at 22t, inside splash+radius; full-speed fire <16t
     const softTgt33 = liveTarget.kind === "missile" || liveTarget.kind === "artillery";
-    if (u.reload === 0 && u.ammo !== 0 && aligned && d <= spec.gun.maxRange && (steady || d < FP * 16 || (d < FP * 22 && Math.abs(u.speed) < 4500) || (softTgt33 && d < FP * 26 && Math.abs(u.speed) < 8000))) {
+    // v36: while actively hunting this missile, the soft-target
+    // fire-on-move envelope extends to the full 30t gun range
+    // (b43a: contact windows sat at d26-30, just outside the d<26
+    // gate; dispersion ~1.8t at 28t vs a parked hp90 missile is
+    // acceptable, and the hunt settle above bleeds speed anyway).
+    const huntFire36 = softTgt33 && (huntMissile || emergencyHunt) && armourFree && d < FP * 30 && Math.abs(u.speed) < 8000;
+    if (u.reload === 0 && u.ammo !== 0 && aligned && d <= spec.gun.maxRange && (steady || d < FP * 16 || (d < FP * 22 && Math.abs(u.speed) < 4500) || (softTgt33 && d < FP * 26 && Math.abs(u.speed) < 8000) || huntFire36)) {
       if (!lineBlocked(u.x, u.y, aim[0], aim[1]) && !friendlyInLane(u, aim[0], aim[1], friends)) {
         order.fire = [Math.round(aim[0]), Math.round(aim[1])];
         s.sidestepUntil = tickNow + 36;
@@ -3034,6 +3125,12 @@ function scoutLogic(u, order, ctx) {
     // decided the endgame — removing the clause flipped it W->L).
     if (!myFlankTask && th.nearScoutN >= 2 && th.nearestD < 20) return th;
     if (th.n === 1 && !mbtNearOb(ob) && hpFrac < 0.5 && th.hpSum > 0.3) return th;
+    // v36: a drone-spotted missile one-shots a full-hp scout (70dmg
+    // vs 60hp) — the hpFrac<0.5 clause above never fires in time.
+    // Armour-free missile draft + drone threat + missile within
+    // lock range (40t): break off toward centre/MBT cover now.
+    const armourFreeBO36 = !ctx.memList.some(m => (m.kind === "mbt" || m.kind === "apc") && tickNow - m.last < 400);
+    if (armourFreeBO36 && droneThreat && th.nearest && th.nearest.kind === "missile" && th.nearestD < 40) return th;
     return null;
   };
   if (myFlankTask) {
@@ -3195,6 +3292,7 @@ function scoutLogic(u, order, ctx) {
     // held centre for a flank (g2 holder left at t~800 and died); leave only with relief
     // inside and hp critical. Dying while contesting beats leaving (stops 4 pts/tick).
     const reliefInside = friends.some(f => f.id !== u.id && dist(f.x, f.y, centre.x, centre.y) <= centre.radius);
+    const armourFree36 = !ctx.memList.some(m => (m.kind === "mbt" || m.kind === "apc") && tickNow - m.last < 400);
     if (tickNow < centreOpens - 30) {
       // flanks score from tick 0: raid the far flank early, return in time for centre-open.
       // v7: raid aborts the moment enemy armour approaches centre (duty relief must be
@@ -3215,7 +3313,13 @@ function scoutLogic(u, order, ctx) {
         // drone-spotted missile one-shots a scout staged in the open (2323661502:
         // scout died t234 at stagePt, lock from drone at 20t, missile at 33t) —
         // under missile+drone threat, shadow the MBTs in cover until open-100
-        const missileCover = false; // ABLATION A
+        // v36: re-enabled narrowly for armour-free missile drafts
+        // (b43a 2xmissile+2xdrone: centre scout staged in the open at
+        // stagePt ate a drone-spotted lock and died t345/t401 pre-open;
+        // with no enemy armour in memory the MBTs are the missile
+        // hunters and the scout's job is to stay alive in cover until
+        // open-100, not to hold the stage point).
+        const missileCover = missileThreat && droneThreat && armourFree36;
         if ((mbtNearStage || !armourNearStage || !mbt || tickNow >= centreOpens - 150) && !missileCover) { goal = centre.stagePt; arriveR = FP * 1.5; }
         else {
           const a = angleTo(mbt.x, mbt.y, centre.x, centre.y);
@@ -3239,7 +3343,12 @@ function scoutLogic(u, order, ctx) {
       // trading vs scout+drone+MBT/missile support; house hunter punishes preemptive
       // shadowing by keeping its drone alive — retreat only on real convergence)
       const armourNearScout2 = ctx.memList.some(m => tickNow - m.last < 200 && (m.kind === "mbt" || m.kind === "apc" || m.kind === "missile") && distT(u.x, u.y, m.x, m.y) <= 18);
-      if (armourNearScout2 && droneThreat && mbt && distT(u.x, u.y, mbt.x, mbt.y) > 16) {
+      // v36: a missile does not need to be within 18t to kill the
+      // staged scout — drone eye (40) + missile range (40) locks from
+      // 23-36t (b43a deaths). Missile memory within 40t + drone
+      // threat + MBT support far = same fall-back to the MBT shadow.
+      const missileNearScout36 = ctx.memList.some(m => m.kind === "missile" && tickNow - m.last < 240 && distT(u.x, u.y, m.x, m.y) <= 40);
+      if ((armourNearScout2 || missileNearScout36) && droneThreat && mbt && distT(u.x, u.y, mbt.x, mbt.y) > 16) {
         const a = angleTo(mbt.x, mbt.y, centre.x, centre.y);
         const rad = (a / FULL) * 2 * Math.PI;
         goal = [mbt.x + Math.cos(rad) * FP * 6, mbt.y + Math.sin(rad) * FP * 6];
@@ -3322,7 +3431,14 @@ function scoutLogic(u, order, ctx) {
       // exemption while the scout is ahead of its MBT.
       const armourMass30 = ctx.memList.filter(m => tickNow - m.last < 200 && (m.kind === "mbt" || m.kind === "missile") && distT(u.x, u.y, m.x, m.y) <= 30).length;
       const paceMass33 = armourMass30 >= 3 && tickNow < centreOpens - 45 && mbt && (distT(u.x, u.y, mbt.x, mbt.y) > 10 || scoutAhead34);
-      if ((paceNear29 && !droneThreat) || paceCentre29 || paceMass33) {
+      // v36: missile-only convergence (b43a: 2 missiles + 2 drones,
+      // no armour — every mass trigger above needs 2-3 armour or
+      // MBTs far behind, so the centre scout staged in the open and
+      // ate drone-spotted locks t345-465). Missile memory within
+      // 40t of the scout + drone threat + armour-free draft = pace
+      // to the MBT shadow until open-45 like the mass triggers.
+      const paceMissile36 = armourFree36 && droneThreat && tickNow < centreOpens - 45 && mbt && ctx.memList.some(m => m.kind === "missile" && tickNow - m.last < 240 && distT(u.x, u.y, m.x, m.y) <= 40);
+      if ((paceNear29 && !droneThreat) || paceCentre29 || paceMass33 || paceMissile36) {
         // v30: force an immediate repath toward the shadow goal —
         // following the stale centre-bound path at point-blank range
         // is what killed the f199 scout after pacing fired t230.
