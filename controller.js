@@ -1,4 +1,11 @@
-// racun-hemat controller v36 for battle.training Armor, Season 3 (s3.0.1).
+// racun-hemat controller v37 for battle.training Armor, Season 3 (s3.0.1).
+// v37 (2026-12-09, v36 debut 5b17 0-2 vs 3MBT split): one MBT held
+// centre, two on flanks (dC~29) — every v36 entry path keys on 2+
+// MBTs INSIDE or empty centre, so regroup+commitBlocked stalled the
+// pair 1200t at dC15-25 scoring 0; holder survived hp4/hp51. Fix:
+// splitEntry37 paired entry vs holder alone in band; drive-in usC
+// gate counts armour-inside not scout-inside (mutual-stall scoped);
+// band-MBT localHop36 widening.
 // v36 (2026-12-09, v35 live sets b43a4a4d4268 vs tora168 2xmissile+2xdrone,
 // 5a97edbac4f5 vs missile+mbt+drone+scout): MISSILE-GRIND family.
 // (1) 5a97: healthy MBTs sat lane-blocked at d3-9 for 250-640t
@@ -2231,7 +2238,11 @@ function mbtLogic(u, order, ctx) {
     const laneBlockedNow = myTarget && lineBlocked(u.x, u.y, myTarget.x, myTarget.y);
     // v36: verified hop point for sustained point-blank blocks,
     // computed once before the goal chain (perf: one search/tick max)
-    const hop36Pt = (myTarget && laneBlockedNow && (s.laneBlk35 || 0) >= 50 && (myTarget.kind === "mbt" || myTarget.kind === "apc") && bal.eN <= 1 && centreOpen && armourMemN36 <= 1 && dTgt <= 16) ? localHop36(myTarget.x, myTarget.y) : null;
+    // v37 (5b17): hop also serves a BAND MBT lane-blocked vs the
+    // holder while 2+ armour converge (~5 shells/game otherwise).
+    // In-centre duels keep the v36 single-armour scope.
+    const hopBand37 = dHome > homeOb.radius + FP * 2;
+    const hop36Pt = (myTarget && laneBlockedNow && (s.laneBlk35 || 0) >= 50 && (myTarget.kind === "mbt" || myTarget.kind === "apc") && centreOpen && dTgt <= 16 && ((bal.eN <= 1 && armourMemN36 <= 1) || hopBand37)) ? localHop36(myTarget.x, myTarget.y) : null;
     // v13 centre floor: the sole centre occupier must not chase a far target out
     // of the radius. m_36135186545f g1: MBT#5 (sole inside, hp90) took the
     // forest-paralysis lane chase toward flank holder MBT#3 (30t, lane blocked
@@ -2358,6 +2369,29 @@ function mbtLogic(u, order, ctx) {
     // 2950288811 s1: MBT#5 entered dC4 and died).
     const parkedPair30 = ctx.parkedPair30;
     const pairedEntryBreak = !!(commitThreatN >= 2 && (enemyMbtInCentre28 >= 2 || enemyMbtInCentre34 >= 2 || parkedPair30) && ctx.fArmourNearCentre >= 2 && s.commitWaitSince && tickNow - s.commitWaitSince > pairedWait29 && tickNow < centreOpens + 400);
+    // v37 (5b17): ONE MBT holds centre, rest on flanks (dC~29: inside
+    // commitThreat radius+34, outside radius+16 band). v36 entry paths
+    // need 2+ INSIDE or empty centre, so regroup+commitBlocked stalled
+    // the pair 1200t at dC15-25 scoring 0 while the lone holder
+    // survived hp4/hp51. The 2v1 inside is winnable now. Scope: holder
+    // alone in band (house 1MBT+APC pocket keeps its wait), ring
+    // reinforcements present, no missile in ring, pair in band, wait>45t.
+    let bandArmour37 = 0, missileRing37 = false;
+    if (centre) for (const m of ctx.memList) {
+      if (tickNow - m.last >= 200) continue;
+      const d37 = dist(m.x, m.y, centre.x, centre.y);
+      if ((m.kind === "mbt" || m.kind === "apc" || m.kind === "missile") && d37 <= centre.radius + FP * 16) bandArmour37++;
+      if (m.kind === "missile" && d37 <= centre.radius + FP * 34) missileRing37 = true;
+    }
+    const splitEntry37 = !!(commitThreatN >= 2 && enemyMbtInCentre34 === 1 && bandArmour37 === 1 && !missileRing37 && ctx.fArmourNearCentre >= 2 && s.commitWaitSince && tickNow - s.commitWaitSince > 45 && tickNow < centreOpens + 600);
+    // v37 (5b17 g2): a lone scout contesting inside made usInCentre
+    // true and blocked drive-in while pEB fired from t580; MBT#2 died
+    // ganged at dH17. Scout contest != armour presence.
+    const fMbtInside37 = !!(centre && friends.some(f => f.id !== u.id && f.kind === "mbt" && dist(f.x, f.y, centre.x, centre.y) <= centre.radius + FP));
+    // Scope (brawler 3724842645s0 flipped unscoped): mutual stall only
+    // — partner also sync-waiting. Partner merely closing keeps the
+    // v36 sync entry (v8 solo-window lesson).
+    const partnerWait37 = friends.some(f => f.id !== u.id && f.kind === "mbt" && (unitState.get(f.id)?.commitWaitSince || 0) > 0);
     // v30: bleeding while sync-waiting in missile range is worse than
     // committing — if this MBT has lost 30+ hp during the wait and
     // support is within 300t, break the block and drive in (f199
@@ -2380,7 +2414,7 @@ function mbtLogic(u, order, ctx) {
     // waiter sat 250t at dC17.5 — far-band, long-wait — and still
     // breaks.
     const fireBreak30 = !!(dHome > homeOb.radius + FP * 8 && s.commitWaitSince && tickNow - s.commitWaitSince > 100 && s.commitWaitHp !== undefined && u.hp <= s.commitWaitHp - 30 && ctx.supportETA > 160 && ctx.supportETA <= 300 && (ctx.missileThreat || (ctx.missileMem && tickNow - ctx.missileMem.last < 200)) && s.commitWaitX !== undefined && (u.x - s.commitWaitX) * (u.x - s.commitWaitX) + (u.y - s.commitWaitY) * (u.y - s.commitWaitY) < (FP * 4) * (FP * 4));
-    const commitBlocked = enemyArmourThreat && ctx.supportETA > syncEta && ctx.otherMbtAlive && !leakEmergencyCommit && !ctx.scoreFrozen && dHome > homeOb.radius && !stallBreak && !pairedEntryBreak && !fireBreak30 && !pair31Sync && !(s.commitWaitSince && tickNow - s.commitWaitSince > 120 && (commitThreatN <= 1 || ctx.supportETA <= 160 || !ctx.centreDuty || ctx.centreEmptyDur > 400));
+    const commitBlocked = enemyArmourThreat && ctx.supportETA > syncEta && ctx.otherMbtAlive && !leakEmergencyCommit && !ctx.scoreFrozen && dHome > homeOb.radius && !stallBreak && !pairedEntryBreak && !splitEntry37 && !fireBreak30 && !pair31Sync && !(s.commitWaitSince && tickNow - s.commitWaitSince > 120 && (commitThreatN <= 1 || ctx.supportETA <= 160 || !ctx.centreDuty || ctx.centreEmptyDur > 400));
     // v7 regroup: alone vs 2+ armour (missile counts) with support >150t away — rally
     // back toward support and re-enter together, instead of v6's hp<0.8-gated fire-tile
     // fallback that stayed inside enemy weapon range and traded to death. Rally point
@@ -2422,7 +2456,7 @@ function mbtLogic(u, order, ctx) {
     // holder vacated ~t850 — emptyDur crosses 150 at ~t825, so the exemption
     // still commits into the vacating centre there, and in 88c9 it commits
     // ~300t earlier than the recorded t1152 entry).
-    const regroup = ((bal.eN >= 2 && ctx.supportETA > 150 && hpFrac > 0.35 && !(soleInside && centreLeak && hpFrac >= 0.3)) || crippled) && !crippledContest && !crippledBand && !(leakEmergencyCommit && ctx.centreEmptyDur > 150) && !stallBreak && !pairedEntryBreak && !fireBreak30 && !pair31Sync && !iSearch && !iRelieve && !emergencyHunt;
+    const regroup = ((bal.eN >= 2 && ctx.supportETA > 150 && hpFrac > 0.35 && !(soleInside && centreLeak && hpFrac >= 0.3)) || crippled) && !crippledContest && !crippledBand && !(leakEmergencyCommit && ctx.centreEmptyDur > 150) && !stallBreak && !pairedEntryBreak && !splitEntry37 && !fireBreak30 && !pair31Sync && !iSearch && !iRelieve && !emergencyHunt;
     // v8: an MBT already in the edge band must drive in against a lone or weakened
     // holder — orbiting at dC8-9 scores 0 while the holder scores 4/tick (efa g2
     // pattern). The commit gate still protects against 2+ healthy armour.
@@ -2551,7 +2585,7 @@ function mbtLogic(u, order, ctx) {
         if (ct) { goal = ct; arriveR = FP * 1.2; }
       }
       if (myTarget && dTgt < 24) reverse = true;
-    } else if ((centreLeak || ctx.scoreFrozen || ctx.centreVacant || (ctx.lastStand && ctx.centreState && ctx.centreState.owner === 1 - SIDE)) && !ctx.usInCentre && homeOb === centre && (ctx.supportETA <= syncEta || leakEmergencyCommit || !ctx.otherMbtAlive || stallBreak || pairedEntryBreak || fireBreak30)) {
+    } else if ((centreLeak || ctx.scoreFrozen || ctx.centreVacant || (ctx.lastStand && ctx.centreState && ctx.centreState.owner === 1 - SIDE)) && (!ctx.usInCentre || ((pairedEntryBreak || splitEntry37) && !fMbtInside37 && partnerWait37)) && homeOb === centre && (ctx.supportETA <= syncEta || leakEmergencyCommit || !ctx.otherMbtAlive || stallBreak || pairedEntryBreak || splitEntry37 || fireBreak30)) {
       // drive INTO the radius: contesting stops the bleeding even before the trade is won.
       // v8: also when the centre is merely empty/contested (scoreFrozen, nobody
       // scoring) — band-trading at dC9-11 vs a missile draft for 900t lost the hp
@@ -2638,7 +2672,7 @@ function mbtLogic(u, order, ctx) {
       const huntPt36 = (missileLive27 && armourFree) ? [missileLive27.x, missileLive27.y] : [missileTgt.x, missileTgt.y];
       goal = huntPt36; arriveR = missileIsCentreHolder || (close27 && !losClear27) ? FP * 8 : FP * 20;
       if (missileLive27 && losClear27 && armourFree && distT(u.x, u.y, missileLive27.x, missileLive27.y) <= 30) { speedCap = 0.3; arriveR = FP * 14; }
-    } else if (myTarget && laneBlockedNow && dTgt <= 16 && (s.laneBlk35 || 0) >= 50 && (myTarget.kind === "mbt" || myTarget.kind === "apc") && bal.eN <= 1 && centreOpen && armourMemN36 <= 1 && !floorChaseBlocked && hop36Pt) {
+    } else if (myTarget && laneBlockedNow && dTgt <= 16 && (s.laneBlk35 || 0) >= 50 && (myTarget.kind === "mbt" || myTarget.kind === "apc") && centreOpen && !floorChaseBlocked && hop36Pt) {
       // v36: sustained point-blank block — perpendicular verified hop
       // instead of advancing along the blocked axis (5a97: the grazing
       // sight line crossed a 4-tile forest row at every point on the
@@ -2656,8 +2690,12 @@ function mbtLogic(u, order, ctx) {
         const ct = clearLaneTile(myTarget.x, myTarget.y, true);
         goal = ct || ptAt(1, FP * 3); arriveR = FP * 1.2;
         if (dTgt < 16) reverse = true;
+      } else if (hop36Pt && hopBand37) {
+        // v37: band MBT sustained-blocked vs the centre holder — hop to
+        // the verified clear lane instead of advancing along the axis
+        goal = hop36Pt; arriveR = FP * 1.2;
       } else { goal = [myTarget.x, myTarget.y]; arriveR = FP * 3.5; }
-    } else if (myTarget && dTgt < 12 && tgtLive && !(laneBlockedNow && (s.laneBlk35 || 0) >= 50 && centreOpen && bal.eN <= 1 && armourMemN36 <= 1)) {
+    } else if (myTarget && dTgt < 12 && tgtLive && !(laneBlockedNow && (s.laneBlk35 || 0) >= 50 && centreOpen && hop36Pt)) {
       // point-blank with a clear lane: reverse toward the edge point, front armour forward
       // (v36: lane-blocked point-blank vs a single armour must not
       // reverse-oscillate — it falls through to the hop branch;
@@ -2673,7 +2711,7 @@ function mbtLogic(u, order, ctx) {
         if (floorChaseBlocked) { goal = occupierGoal(u, homeOb, false, primary ? 0 : 0.55); arriveR = FP * 1.0; }
         else { goal = [myTarget.x, myTarget.y]; arriveR = FP * 3; }
       } else if (laneBlockedNow) {
-        if ((s.laneBlk35 || 0) >= 50 && (myTarget.kind === "mbt" || myTarget.kind === "apc") && bal.eN <= 1 && centreOpen && armourMemN36 <= 1 && dTgt <= 16 && hop36Pt) {
+        if ((s.laneBlk35 || 0) >= 50 && (myTarget.kind === "mbt" || myTarget.kind === "apc") && centreOpen && dTgt <= 16 && hop36Pt) {
           // v36: healthy-MBT sustained block — local verified hop
           // (the v35 ring below stays crippled-only for long blocks)
           goal = hop36Pt; arriveR = FP * 1.2;
