@@ -67,6 +67,7 @@ const DIRS = [[1, 0, 10], [-1, 0, 10], [0, 1, 10], [0, -1, 10], [1, 1, 14], [1, 
 const DIRSX = [1, -1, 0, 0, 1, 1, -1, -1], DIRSY = [0, 0, 1, -1, 1, -1, 1, -1], DIRSC = [10, 10, 10, 10, 14, 14, 14, 14];
 let aG = null, aCame = null, aClosed = null, aHeapF = null, aHeapI = null, aTouched = null, aTouchedN = 0;
 let lastAstarGuard = 0;
+let tickExpansions46 = 0;
 function astar(sx, sy, gx, gy, minClearDist, capMul, unitBlock) {
   minClearDist = minClearDist || 0;
   if (!passAt(gx, gy)) {
@@ -164,7 +165,7 @@ function astar(sx, sy, gx, gy, minClearDist, capMul, unitBlock) {
     }
   }
   if (!result && bestIdx !== sIdx) result = buildPath(bestIdx);
-  lastAstarGuard = guard;
+  lastAstarGuard = guard; tickExpansions46 += guard;
   return result;
 }
 function lineBlocked(ax, ay, bx, by) {
@@ -625,10 +626,10 @@ function doRepaths(unitsById) {
       }
     }
     p = astar(sx, sy, s.pendingGoal[0], s.pendingGoal[1], minClear, MAP.family === "city" ? 0.5 : capMul, unitBlock44);
-    if (endDist(p) > 5) {
+    if (endDist(p) > 5 && tickExpansions46 <= 1400) {
       const pMid = astar(sx, sy, s.pendingGoal[0], s.pendingGoal[1], midClear, capMul, unitBlock44);
       if (endDist(pMid) < endDist(p)) p = pMid;
-      if (endDist(p) > 5 && midClear > 1.0) {
+      if (endDist(p) > 5 && midClear > 1.0 && tickExpansions46 <= 1400) {
         const p2 = astar(sx, sy, s.pendingGoal[0], s.pendingGoal[1], 0, capMul, unitBlock44);
         if (endDist(p2) < endDist(p)) p = p2;
       }
@@ -651,7 +652,7 @@ function threatOf(kind) {
   return { missile: 34, mbt: 30, artillery: 28, apc: 24, drone: 20, engineer: 16, scout: 14 }[kind] || 12;
 }
 function tickInner(o) {
-  tickNow = o.tick;
+  tickNow = o.tick; tickExpansions46 = 0;
   if (!o.canMove) return { units: [] };
   const friends = o.units.filter(u => u.alive);
   const byId = new Map(o.units.map(u => [u.id, u]));
@@ -1184,6 +1185,17 @@ function armourBalance(u, ctx) {
   }
   return { eHp, eN, fHp, fHpNear, outnumbered: eN >= 2 && eHp > Math.max(1, fHp) * 1.15, losing: eN >= 1 && eHp > Math.max(1, fHp) * 1.2 };
 }
+function smokeBlocks46(x1, y1, x2, y2, smokes) {
+  if (!smokes || !smokes.length) return false;
+  const dx46 = x2 - x1, dy46 = y2 - y1, len246 = dx46 * dx46 + dy46 * dy46;
+  for (const sm46 of smokes) {
+    let t46 = len246 > 0 ? ((sm46.x - x1) * dx46 + (sm46.y - y1) * dy46) / len246 : 0;
+    t46 = Math.max(0, Math.min(1, t46));
+    const px46 = x1 + dx46 * t46, py46 = y1 + dy46 * t46;
+    if (Math.hypot(sm46.x - px46, sm46.y - py46) < sm46.radius) return true;
+  }
+  return false;
+}
 function losClear44(x1, y1, x2, y2, sensor) {
   const d = dist(x1, y1, x2, y2);
   if (d > sensor * FP) return false;
@@ -1229,7 +1241,7 @@ function shellLaneClear45(ax, ay, bx, by) {
 function likelyDead45(m) {
   if (!m || (m.kind !== "mbt" && m.kind !== "apc")) return false;
   const hp45 = (m.hpFrac / FP) * ((R.units[m.kind] && R.units[m.kind].hp) || 100);
-  return hp45 <= 5 && tickNow - m.last > 30;
+  return hp45 > 0 && hp45 <= 5 && tickNow - m.last > 30;
 }
 function mbtLogic(u, order, ctx) {
   const { o, focus, centre, centreOpen, centreLeak, hpFrac, defensive, desperate, friends, missileThreat, droneThreat, role } = ctx;
@@ -1242,7 +1254,10 @@ function mbtLogic(u, order, ctx) {
       if ((m.kind === "mbt" || m.kind === "apc") && !likelyDead45(m) && (m.hpFrac / FP) * (R.units[m.kind].hp || 100) <= 30 && tickNow - m.last < 250 && distT(u.x, u.y, m.x, m.y) <= 12) { finishArm43 = m; break; }
     }
   }
+  if (finishArm43 && finishArm43.hpFrac === 0) s.finishLatch46 = { ...finishArm43 };
+  else if (s.finishLatch46 && (o.contacts.some(c => c.id === s.finishLatch46.id) || tickNow - s.finishLatch46.last >= 200 || distT(u.x, u.y, s.finishLatch46.x, s.finishLatch46.y) > 20 || s.latchFired46 === s.finishLatch46.id)) s.finishLatch46 = null;
   if (finishArm43 && (!myTarget || myTarget.kind === "missile")) myTarget = finishArm43;
+  else if (!finishArm43 && s.finishLatch46 && (!myTarget || myTarget.kind === "missile" || ((myTarget.kind === "mbt" || myTarget.kind === "apc") && (myTarget.hpFrac / FP) * ((R.units[myTarget.kind] && R.units[myTarget.kind].hp) || 100) > 30)) && !o.contacts.some(c => (c.kind === "mbt" || c.kind === "apc")) && (smokeBlocks46(u.x, u.y, s.finishLatch46.x, s.finishLatch46.y, o.smokes) || !losClear44(u.x, u.y, s.finishLatch46.x, s.finishLatch46.y, 20))) myTarget = s.finishLatch46;
   if (!myTarget) {
     let bd = 42;
     for (const m of ctx.memList) {
@@ -1756,7 +1771,7 @@ function mbtLogic(u, order, ctx) {
       }
       if (sh44) { goal = sh44; arriveR = FP * 1.5; }
       else { goal = [myTarget.x, myTarget.y]; arriveR = FP * 3.5; }
-    } else if (myTarget && dTgt <= 14 && ((s.pbStall44 || 0) >= 80 || ((s.pbStallNoLive44 || 0) >= (armourMem40 >= 2 ? 60 : 90) && !shellLaneClear45(u.x, u.y, myTarget.x, myTarget.y) && (myTarget.kind === "mbt" || myTarget.kind === "apc")))) {
+    } else if (myTarget && dTgt <= 14 && ((s.pbStall44 || 0) >= 80 || ((s.pbStallNoLive44 || 0) >= (armourMem40 >= 2 ? 60 : 90) && !shellLaneClear45(u.x, u.y, myTarget.x, myTarget.y) && (myTarget.kind === "mbt" || myTarget.kind === "apc")) || ((s.blindStall46 || 0) >= 200 && o.smokes && o.smokes.length > 0 && (myTarget.kind === "mbt" || myTarget.kind === "apc")))) {
       let pbGoal44 = null, pbBd44 = 1e9;
       let heightBlocked44 = false;
       {
@@ -1769,7 +1784,22 @@ function mbtLogic(u, order, ctx) {
           if (inMap(htx44, hty44) && heightAt(htx44, hty44) > hh044 + (hh144 - hh044) * ht44) { heightBlocked44 = true; break; }
         }
       }
-      for (let k44 = 0; k44 < ((s.pbStallNoLive44 || 0) >= 40 && heightBlocked44 ? 16 : 0); k44++) {
+      const blind46 = (s.blindStall46 || 0) >= 200 && o.smokes && o.smokes.length > 0;
+      const smokeBlocks46 = (x1, y1, x2, y2) => {
+        if (!o.smokes || !o.smokes.length) return false;
+        const dx46 = x2 - x1, dy46 = y2 - y1, len246 = dx46 * dx46 + dy46 * dy46;
+        for (const sm46 of o.smokes) {
+          let t46 = len246 > 0 ? ((sm46.x - x1) * dx46 + (sm46.y - y1) * dy46) / len246 : 0;
+          t46 = Math.max(0, Math.min(1, t46));
+          const px46 = x1 + dx46 * t46, py46 = y1 + dy46 * t46;
+          if (Math.hypot(sm46.x - px46, sm46.y - py46) < sm46.radius) return true;
+        }
+        return false;
+      };
+      const [utx46, uty46] = tileOf(u.x, u.y);
+      const uH46 = heightAt(utx46, uty46);
+      const laneVeto46 = false;
+      for (let k44 = 0; k44 < ((((s.pbStallNoLive44 || 0) >= 40 && (heightBlocked44 || !shellLaneClear45(u.x, u.y, myTarget.x, myTarget.y))) || blind46) ? 16 : 0); k44++) {
         const a44 = (k44 / 16) * 2 * Math.PI;
         for (const r44 of [4, 6, 9, 12]) {
           const cx44 = u.x + Math.cos(a44) * FP * r44, cy44 = u.y + Math.sin(a44) * FP * r44;
@@ -1777,14 +1807,16 @@ function mbtLogic(u, order, ctx) {
           if (!passAt(ctx44, cty44)) continue;
           if (homeOb === centre && dHome <= centre.radius + FP * 2 && dist(cx44, cy44, centre.x, centre.y) > centre.radius + FP * 4) continue;
           const sh45 = shellLaneClear45(cx44, cy44, myTarget.x, myTarget.y);
-          if (!sh45 && !losClear44(cx44, cy44, myTarget.x, myTarget.y, 20)) continue;
+          if (blind46) { if (!losClear44(cx44, cy44, myTarget.x, myTarget.y, 20) || smokeBlocks46(cx44, cy44, myTarget.x, myTarget.y)) continue; }
+          else if (!sh45 && !losClear44(cx44, cy44, myTarget.x, myTarget.y, 20)) continue;
           if (friendlyInLane({ id: u.id, x: cx44, y: cy44 }, myTarget.x, myTarget.y, friends)) continue;
           const dd44 = dist(u.x, u.y, cx44, cy44) - (sh45 ? FP * 3 : 0);
           if (dd44 < pbBd44) { pbBd44 = dd44; pbGoal44 = [cx44, cy44]; }
         }
       }
       const wedgeFriend44 = (s.pbStall44 || 0) >= 80 ? friends.filter(f => f.id !== u.id && f.alive && !(R.units[f.kind] && R.units[f.kind].air)).sort((x, y) => distT(u.x, u.y, x.x, x.y) - distT(u.x, u.y, y.x, y.y))[0] : null;
-      if (wedgeFriend44 && distT(u.x, u.y, wedgeFriend44.x, wedgeFriend44.y) < 4) {
+      if (pbGoal44 && laneVeto46) { goal = pbGoal44; arriveR = FP * 1; }
+      else if (wedgeFriend44 && distT(u.x, u.y, wedgeFriend44.x, wedgeFriend44.y) < 4) {
         const wa44 = Math.atan2(u.y - wedgeFriend44.y, u.x - wedgeFriend44.x);
         goal = [u.x + Math.cos(wa44) * FP * 6, u.y + Math.sin(wa44) * FP * 6]; arriveR = FP * 1.5;
       }
@@ -2255,6 +2287,7 @@ function mbtLogic(u, order, ctx) {
     }
     if (fb) liveTarget = fb;
   }
+  if (liveTarget && ((huntTgt41 && liveTarget.id === huntTgt41.id) || (ctx.parkedSquad41 && liveTarget.id === ctx.parkedSquad41.id)) && focus && focus.id !== liveTarget.id && (focus.kind === "mbt" || focus.kind === "apc") && distT(u.x, u.y, focus.x, focus.y) <= 14 && (s.pbStall44 || 0) >= 45 && !fireable33(liveTarget)) liveTarget = focus;
   if (!liveTarget && myTarget && dTgt <= 30) order.aimAt = [Math.round(myTarget.x), Math.round(myTarget.y)];
   if (liveTarget) {
     const d = dist(u.x, u.y, liveTarget.x, liveTarget.y);
@@ -2277,7 +2310,7 @@ function mbtLogic(u, order, ctx) {
     const mfFlight44 = Math.max(1, Math.round(dist(u.x, u.y, myTarget.x, myTarget.y) / spec.gun.shellSpeed));
     const mfAim44 = predictPos(myTarget, mfFlight44);
     order.aimAt = [Math.round(mfAim44[0]), Math.round(mfAim44[1])];
-    if (Math.abs(angDiff(u.turret, angleTo(u.x, u.y, mfAim44[0], mfAim44[1]))) <= spec.gun.aimTolerance && shellLaneClear45(u.x, u.y, mfAim44[0], mfAim44[1]) && !friendlyLaneBlock45(u, mfAim44[0], mfAim44[1], friends, R.units[myTarget.kind].radius, s.pbStall44 || 0)) {
+    if (Math.abs(angDiff(u.turret, angleTo(u.x, u.y, mfAim44[0], mfAim44[1]))) <= spec.gun.aimTolerance && (shellLaneClear45(u.x, u.y, mfAim44[0], mfAim44[1]) || !lineBlocked(u.x, u.y, mfAim44[0], mfAim44[1])) && !friendlyLaneBlock45(u, mfAim44[0], mfAim44[1], friends, R.units[myTarget.kind].radius, s.pbStall44 || 0)) {
       order.fire = [Math.round(mfAim44[0]), Math.round(mfAim44[1])];
     }
   }
@@ -2295,7 +2328,10 @@ function mbtLogic(u, order, ctx) {
     if (order.fire && dTgt < 3) s.pbDead45 = (s.pbDead45 || 0) + 1;
     if (dTgt >= 3.5) s.pbDead45 = 0;
   } else { s.pbDead45 = 0; s.pbDeadId45 = null; }
+  if (order.fire && s.finishLatch46 && myTarget && myTarget.id === s.finishLatch46.id) s.latchFired46 = s.finishLatch46.id;
   if (myTarget && dTgt <= 30 && u.reload === 0 && !order.fire) s.pbStall44 = (s.pbStall44 || 0) + 1; else s.pbStall44 = 0;
+  const blindArm46 = myTarget && (myTarget.kind === "mbt" || myTarget.kind === "apc") && dTgt <= 14 && !o.contacts.some(c => c.id === myTarget.id) && tickNow - myTarget.last >= 60;
+  s.blindStall46 = blindArm46 ? (s.blindStall46 || 0) + 1 : 0;
   s.liveStreak44 = liveTarget ? (s.liveStreak44 || 0) + 1 : 0;
   if (myTarget && dTgt <= 30 && u.reload === 0 && !order.fire && !liveTarget) s.pbStallNoLive44 = (s.pbStallNoLive44 || 0) + 1; else if (order.fire) s.pbStallNoLive44 = 0;
 }
