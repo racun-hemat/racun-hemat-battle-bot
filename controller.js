@@ -1837,10 +1837,11 @@ function mbtLogic(u, order, ctx) {
     const splitEntry37 = !!(commitThreatN >= 2 && enemyMbtInCentre34 === 1 && bandArmour37 === 1 && !missileRing37 && ctx.fArmourNearCentre >= 2 && s.commitWaitSince && tickNow - s.commitWaitSince > 45 && tickNow < centreOpens + 600);
     const fMbtInside37 = !!(centre && friends.some(f => f.id !== u.id && f.kind === "mbt" && dist(f.x, f.y, centre.x, centre.y) <= centre.radius + FP));
     const partnerWait37 = friends.some(f => f.id !== u.id && f.kind === "mbt" && (unitState.get(f.id)?.commitWaitSince || 0) > 0);
+    const pEB51 = pairedEntryBreak && (partnerWait37 || partnerInside41);
     const join40 = !!(centre && dHome > centre.radius && dHome <= centre.radius + FP * 16 && hpFrac >= 0.7 && (commitThreatN >= 2 || armourMem40 >= 3) && ctx.enemyArmourInCentre <= 2 && !ctx.memList.some(m => (m.kind === "missile" || m.kind === "engineer") && tickNow - m.last < 400) && !ctx.memList.some(m => m.kind === "apc" && tickNow - m.last < 400 && dist(m.x, m.y, centre.x, centre.y) <= centre.radius + FP * 16) && friends.some(f => f.id !== u.id && f.kind === "mbt" && dist(f.x, f.y, centre.x, centre.y) <= centre.radius + FP * 4 && f.hp / f.maxHp < 0.95));
     const fireBreak30 = !!(dHome > homeOb.radius + FP * 8 && s.commitWaitSince && tickNow - s.commitWaitSince > 100 && s.commitWaitHp !== undefined && u.hp <= s.commitWaitHp - 30 && ctx.supportETA > 160 && ctx.supportETA <= 300 && (ctx.missileThreat || (ctx.missileMem && tickNow - ctx.missileMem.last < 200)) && s.commitWaitX !== undefined && (u.x - s.commitWaitX) * (u.x - s.commitWaitX) + (u.y - s.commitWaitY) * (u.y - s.commitWaitY) < (FP * 4) * (FP * 4));
     const partnerClosing44 = !!(partner41 && centre && s.commitWaitPartnerD !== undefined && dist(partner41.x, partner41.y, centre.x, centre.y) < s.commitWaitPartnerD - FP * 4);
-    const commitBlocked = enemyArmourThreat && (ctx.supportETA > syncEta || lagBlock45) && ctx.otherMbtAlive && !leakEmergencyCommit && !ctx.scoreFrozen && dHome > homeOb.radius && !stallBreak && !pairedEntryBreak && !splitEntry37 && !fireBreak30 && !pair31Sync && !(s.commitWaitSince && tickNow - s.commitWaitSince > 120 && (commitThreatN <= 1 || ctx.supportETA <= 160 || !ctx.centreDuty || ctx.centreEmptyDur > 400) && (partnerClosing44 || tickNow - s.commitWaitSince > 240 || ctx.supportETA <= 160 || ctx.centreEmptyDur > 400));
+    const commitBlocked = enemyArmourThreat && (ctx.supportETA > syncEta || lagBlock45) && ctx.otherMbtAlive && !leakEmergencyCommit && !ctx.scoreFrozen && dHome > homeOb.radius && !stallBreak && !pEB51 && !splitEntry37 && !fireBreak30 && !pair31Sync && !(s.commitWaitSince && tickNow - s.commitWaitSince > 120 && (commitThreatN <= 1 || ctx.supportETA <= 160 || !ctx.centreDuty || ctx.centreEmptyDur > 400) && (partnerClosing44 || tickNow - s.commitWaitSince > 240 || ctx.supportETA <= 160 || ctx.centreEmptyDur > 400));
     const rallyPt = ptAt(1, FP * 14);
     const crippled = hpFrac < 0.25 && bal.eN >= 1 && !desperate;
     const soleArmour = !friends.some(f => f.id !== u.id && (f.kind === "mbt" || f.kind === "apc"));
@@ -1859,7 +1860,15 @@ function mbtLogic(u, order, ctx) {
     const scoutContest39 = !!(centre && ctx.enemyArmourInCentre >= 1 && myLead < 0 && friends.some(f => f.kind === "scout" && dist(f.x, f.y, centre.x, centre.y) <= centre.radius));
     const crippledBand = crippled && soleArmour && (centreLeak || scoutContest39) && homeOb === centre && !crippledContest && !kite50;
     const pairPreserve43 = hpFrac < 0.3 && partner41 && partner41.hp / partner41.maxHp > 0.5 && distT(u.x, u.y, partner41.x, partner41.y) <= 30 && partnerInside41 && homeOb === centre && myLead >= -200 && !huntTgt41 && !survive41 && !engineer41 && !missileThreat && !ctx.missileMem && myTarget && clearLaneTile(myTarget.x, myTarget.y, true);
-    const regroup = (((bal.eN >= 2 && ctx.supportETA > 150 && hpFrac > 0.35 && !(soleInside && centreLeak && hpFrac >= 0.3)) || crippled) && !(partner41 && partner41.hp / partner41.maxHp < 0.3 && hpFrac >= 0.85)) && !crippledContest && !crippledBand && !(leakEmergencyCommit && ctx.centreEmptyDur > 150) && !stallBreak && !pairedEntryBreak && !splitEntry37 && !fireBreak30 && !join40 && !pair31Sync && !iSearch && !screenedSearch44 && !iRelieve && !emergencyHunt && !huntTgt41 && !survive41 && !kite50;
+    const regroup = (((bal.eN >= 2 && ctx.supportETA > 150 && hpFrac > 0.35 && !(soleInside && centreLeak && hpFrac >= 0.3)) || crippled) && !(partner41 && partner41.hp / partner41.maxHp < 0.3 && hpFrac >= 0.85) && !(hpFrac < 0.25 && myTarget && (myTarget.kind === "mbt" || myTarget.kind === "apc") && hpOf41(myTarget) <= 40 && dTgt <= 16) && !(crippled && bal.eN <= 1 && dHome <= homeOb.radius * FP + 4 * FP && myTarget && (myTarget.kind === "mbt" || myTarget.kind === "apc"))) && !crippledContest && !crippledBand && !(leakEmergencyCommit && ctx.centreEmptyDur > 150) && !stallBreak && !pEB51 && !splitEntry37 && !fireBreak30 && !join40 && !pair31Sync && !iSearch && !screenedSearch44 && !iRelieve && !emergencyHunt && !huntTgt41 && !survive41 && !kite50;
+    const partnerFront51 = !!(partner41 && myTarget && distT(partner41.x, partner41.y, myTarget.x, myTarget.y) < dTgt - 4);
+    if (ctx.otherMbtAlive && bal.eN >= 2 && bal.outnumbered && ctx.supportETA > 110 && hpFrac < 0.8 && hpFrac > 0.18 && myTarget && (myTarget.kind === "mbt" || myTarget.kind === "apc") && dTgt <= 20 && homeOb === centre && !desperate && !partnerFront51) s.focus51 = tickNow;
+    const focus51 = !!s.focus51 && ctx.otherMbtAlive && ctx.supportETA > 100 && hpFrac < 0.85 && hpFrac > 0.25 && !desperate && !(partner41 && distT(u.x, u.y, partner41.x, partner41.y) <= 12);
+    if (s.focus51 && (!ctx.otherMbtAlive || ctx.supportETA <= 100 || hpFrac >= 0.85 || hpFrac <= 0.25)) s.focus51 = 0;
+    const orbit51arm = !ctx.otherMbtAlive && !kite50 && myLead < -400 && hpFrac < 0.65 && hpFrac > 0.15 && myTarget && (myTarget.kind === "mbt" || myTarget.kind === "apc") && hpOf41(myTarget) > u.hp * 1.25 && bal.eN >= 1 && !desperate && homeOb === centre;
+    if (orbit51arm) s.orbit51 = tickNow;
+    const orbit51 = !!s.orbit51 && !ctx.otherMbtAlive && !kite50 && myLead < -100 && hpFrac < 0.75 && hpFrac > 0.12 && myTarget && (myTarget.kind === "mbt" || myTarget.kind === "apc") && !desperate;
+    if (s.orbit51 && (ctx.otherMbtAlive || myLead >= -100 || hpFrac >= 0.75 || hpFrac <= 0.12 || !myTarget)) s.orbit51 = 0;
     const edgeEnter = centreLeak && !ctx.usInCentre && homeOb === centre && dHome <= homeOb.radius + FP * 3.5 && ctx.enemyArmourInCentre >= 1 && (bal.eN <= 1 || holderWeak);
     let hopGoal48 = null, hopArrive48 = FP * 1;
     if (partner41 && partner41.alive && !ctx.missileThreat && !huntMissile27 && !emergencyHunt && (s.laneStall48 || 0) >= 35 && (hpFrac >= 0.5 || partner41.reload > 30) && (tickNow > 1100 || partner41.hp / partner41.maxHp <= 0.5)) {
@@ -2205,7 +2214,15 @@ function mbtLogic(u, order, ctx) {
         } else { goal = [myTarget.x, myTarget.y]; arriveR = FP * 2; }
       } else if (ctS2) { goal = ctS2; arriveR = FP * 1.2; if (Math.abs(angDiff(angleTo(u.x, u.y, ctS2[0], ctS2[1]), angleTo(u.x, u.y, myTarget.x, myTarget.y))) > FULL / 4) reverse = true; }
       else { goal = ptAt(1, FP * 8); arriveR = FP * 1.5; if (dTgt < 16) reverse = true; }
-    } else if ((centreLeak || ctx.scoreFrozen || ctx.centreVacant || (ctx.lastStand && ctx.centreState && ctx.centreState.owner === 1 - SIDE)) && (!ctx.usInCentre || join40 || ((pairedEntryBreak || splitEntry37) && !fMbtInside37 && partnerWait37)) && homeOb === centre && (ctx.supportETA <= syncEta || leakEmergencyCommit || !ctx.otherMbtAlive || stallBreak || pairedEntryBreak || splitEntry37 || fireBreak30 || join40) && !kite50) {
+    } else if (focus51) {
+      if (partner41 && myTarget && distT(partner41.x, partner41.y, myTarget.x, myTarget.y) <= 14) {
+        const sa51 = Math.atan2(u.y - myTarget.y, u.x - myTarget.x);
+        goal = [myTarget.x + Math.cos(sa51) * FP * 13, myTarget.y + Math.sin(sa51) * FP * 13]; arriveR = FP * 2; speedCap = 0.3;
+      } else {
+        goal = rallyPt; arriveR = FP * 1.5;
+        if (myTarget && dTgt < 24) reverse = true;
+      }
+    } else if ((centreLeak || ctx.scoreFrozen || ctx.centreVacant || (ctx.lastStand && ctx.centreState && ctx.centreState.owner === 1 - SIDE)) && (!ctx.usInCentre || join40 || ((pairedEntryBreak || splitEntry37) && !fMbtInside37 && partnerWait37)) && homeOb === centre && (ctx.supportETA <= syncEta || leakEmergencyCommit || !ctx.otherMbtAlive || stallBreak || pairedEntryBreak || splitEntry37 || fireBreak30 || join40) && !kite50 && !orbit51) {
       if (ctx.enemyArmourInCentre >= 3 && ctx.fArmourNearCentre <= 2 && friends.some(f => f.kind === "scout")) {
         goal = ptAt(1, FP * 12); arriveR = FP * 1.5;
         if (myTarget && dTgt < 16) reverse = true;
@@ -2245,6 +2262,21 @@ function mbtLogic(u, order, ctx) {
         if (nd50 < 13) reverse = true;
       }
       speedCap = 0.35;
+    } else if (orbit51) {
+      const dTgtC51 = centre ? distT(myTarget.x, myTarget.y, centre.x, centre.y) : 999;
+      if (centre && dTgtC51 <= centre.radius / FP + 2) {
+        const oa51 = Math.atan2(u.y - myTarget.y, u.x - myTarget.x) + ((u.id % 2) ? 0.85 : -0.85);
+        let gx51 = myTarget.x + Math.cos(oa51) * FP * 12, gy51 = myTarget.y + Math.sin(oa51) * FP * 12;
+        const gd51 = distT(gx51, gy51, centre.x, centre.y), gMax51 = centre.radius / FP + 4;
+        if (gd51 > gMax51) { const ca51 = Math.atan2(gy51 - centre.y, gx51 - centre.x); gx51 = centre.x + Math.cos(ca51) * FP * gMax51; gy51 = centre.y + Math.sin(ca51) * FP * gMax51; }
+        goal = [gx51, gy51]; arriveR = FP * 1.5;
+        if (dTgt < 8) reverse = true;
+      } else {
+        const oa51 = Math.atan2(u.y - myTarget.y, u.x - myTarget.x) + ((u.id % 2) ? 0.85 : -0.85);
+        goal = [myTarget.x + Math.cos(oa51) * FP * 15, myTarget.y + Math.sin(oa51) * FP * 15]; arriveR = FP * 2;
+        if (dTgt < 10) reverse = true;
+      }
+      speedCap = 0.5;
     } else if (disengage && !(soleInside && centreLeak) && !(armourFree && missileIsCentreHolder && huntMissile) && !emergencyHunt) {
       if (pairFocus45 && partner41 && distT(partner41.x, partner41.y, aliveArm45[0].x, aliveArm45[0].y) <= 14 && hpFrac >= 0.15) {
         const sa45 = Math.atan2(u.y - aliveArm45[0].y, u.x - aliveArm45[0].x);
