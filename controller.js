@@ -191,6 +191,26 @@ function lineBlocked(ax, ay, bx, by) {
   }
   return false;
 }
+function friendlyLaneBlock45(u, tx, ty, friends, targetRadius, stall) {
+  const d = dist(u.x, u.y, tx, ty);
+  if (d < FP) return false;
+  if (d >= FP * 3.5 || (stall || 0) < 30) return friendlyInLane(u, tx, ty, friends);
+  const ux = (tx - u.x) / d, uy = (ty - u.y) / d;
+  const tr = targetRadius || FP / 2;
+  const targetEntry = d - tr;
+  for (const f of friends) {
+    if (f.id === u.id || !f.alive) continue;
+    const rx = f.x - u.x, ry = f.y - u.y;
+    const proj = rx * ux + ry * uy;
+    if (proj < FP * 0.5 || proj > d + FP * 4) continue;
+    const perp = Math.abs(rx * uy - ry * ux);
+    const fr = (R.units[f.kind].radius || FP / 2);
+    if (perp >= fr + FP * 0.4) continue;
+    const entry = proj - Math.sqrt(Math.max(0, fr * fr - perp * perp));
+    if (entry < targetEntry - FP * 0.2) return true;
+  }
+  return false;
+}
 function friendlyInLane(u, tx, ty, friends) {
   const d = dist(u.x, u.y, tx, ty);
   if (d < FP) return false;
@@ -716,11 +736,11 @@ function tickInner(o) {
     if (sc > focusScore) { focusScore = sc; focus = c; }
   }
   for (const m44 of [...memory.values()]) {
-    if (tickNow - m44.last <= 100) continue;
-    if (!(m44.hpFrac <= FP * 0.2)) continue;
     if (R.units[m44.kind] && R.units[m44.kind].air) continue;
     if (o.contacts.some(c => c.id === m44.id)) continue;
-    if (friends.some(f => f.alive && !(R.units[f.kind] && R.units[f.kind].air) && distT(f.x, f.y, m44.x, m44.y) <= 3 && losClear44(f.x, f.y, m44.x, m44.y, (R.units[f.kind] && R.units[f.kind].sensor) || 20))) memory.delete(m44.id);
+    const hp45d = (m44.hpFrac / FP) * ((R.units[m44.kind] && R.units[m44.kind].hp) || 100);
+    const near45 = friends.some(f => f.alive && !(R.units[f.kind] && R.units[f.kind].air) && distT(f.x, f.y, m44.x, m44.y) <= (hp45d <= 5 ? 10 : 4) && losClear44(f.x, f.y, m44.x, m44.y, (R.units[f.kind] && R.units[f.kind].sensor) || 20));
+    if (near45 && ((hp45d <= 5 && tickNow - m44.last > 30) || (m44.hpFrac <= FP * 0.25 && tickNow - m44.last > 150))) memory.delete(m44.id);
   }
   const memList = [...memory.values()];
   for (const m of memList) seenEnemyKinds34.add(m.kind);
@@ -950,6 +970,10 @@ function tickInner(o) {
       return false;
     }
     if (!holderAlive && !stillLeaking && !(t.relief && lead < 0)) return false;
+    if (tu && tu.kind === "mbt" && tob && t.bestDT45 && tickNow - t.bestDT45 > 150 && !t.arrivedAt) {
+      const swap45 = friends.find(f => f.id !== tu.id && f.kind === "mbt" && f.alive && f.hp / f.maxHp >= 0.3 && !flankTasks.some(x => x.unitId === f.id) && dist(f.x, f.y, tob.x, tob.y) < dist(tu.x, tu.y, tob.x, tob.y) - FP * 2);
+      if (swap45) { t.unitId = swap45.id; t.since = tickNow; t.bestD45 = null; t.bestDT45 = tickNow; t.swapped45 = true; t.deadline = tickNow + 400 + Math.round(dist(swap45.x, swap45.y, tob.x, tob.y) / FP) * 12; const ss45 = st(tu); ss45.flankVia45 = null; ss45.flankBest45 = null; }
+    }
     if (tob && flankArmourN(tob) >= 2) {
       const partner = t.partnerId != null ? aliveById(t.partnerId) : null;
       const taskHp = (tu.hp / tu.maxHp) + (partner ? partner.hp / partner.maxHp : 0);
@@ -965,10 +989,12 @@ function tickInner(o) {
     if (tu.kind === "mbt" && friends.length <= 2 && centreState && centreState.owner === 1 - SIDE && !usInCentre) return false;
     const relief29Holds = !!(t.relief29 && enemyArmourInCentre === 0 && friends.some(f => f.id !== tu.id && f.kind === "mbt" && centre && dist(f.x, f.y, centre.x, centre.y) <= centre.radius + FP * 2));
     const arm34Holds = !!(t.arm34 && !centreEmergency && friends.filter(f => f.id !== tu.id && f.kind === "mbt" && centre && dist(f.x, f.y, centre.x, centre.y) <= centre.radius + FP * 16).length >= enemyArmourInCentre);
-    if (tu.kind === "mbt" && mbtCentreThreat && !(t.soleDispatch && !centreEmergency && enemyArmourInCentre === 0 && !armourClosingCentre) && !relief29Holds && !arm34Holds) return false;
-    if (tu.kind === "mbt" && !mbtCentreThreat && !centreSafeForFlank && !t.soleDispatch && !relief29Holds && !arm34Holds) return false;
+    const swapHolds45 = !!(t.swapped45 && friends.filter(f => f.id !== tu.id && f.kind === "mbt" && centre && dist(f.x, f.y, centre.x, centre.y) <= centre.radius + FP * 16).length >= enemyArmourInCentre);
+    if (tu.kind === "mbt" && mbtCentreThreat && !(t.soleDispatch && !centreEmergency && enemyArmourInCentre === 0 && !armourClosingCentre) && !relief29Holds && !arm34Holds && !swapHolds45) return false;
+    if (tu.kind === "mbt" && !mbtCentreThreat && !centreSafeForFlank && !t.soleDispatch && !relief29Holds && !arm34Holds && !swapHolds45) return false;
     if (tu.kind !== "mbt" && centreEmergency && centreEmptyDur < 300 && !(t.relief && centreDuty)) return false;
     if (t.partnerId != null && tob) { const p33 = aliveById(t.partnerId); if (p33 && dist(p33.x, p33.y, tob.x, tob.y) <= FP * 36) t.deadline = Math.max(t.deadline || 0, tickNow + 200); }
+    if (tu && tob && tickNow < t.since + 2400) { const dd45 = dist(tu.x, tu.y, tob.x, tob.y); if (t.bestD45 == null || dd45 < t.bestD45 - FP * 2) { t.bestD45 = dd45; t.bestDT45 = tickNow; t.deadline = Math.max(t.deadline || 0, tickNow + 300); } }
     if (!t.arrivedAt && tickNow > (t.deadline || t.since + 700) && tob && dist(tu.x, tu.y, tob.x, tob.y) > tob.radius + FP * (tu.kind === "scout" ? 3 : 6)) {
       flankTaskFail = { unitId: t.unitId, idx: t.idx, until: tickNow + 400 }; return false;
     }
@@ -1182,6 +1208,29 @@ function losClear44(x1, y1, x2, y2, sensor) {
   if (MAP.terrain[tty * W + ttx] === 1) { eff *= 0.85; if (d / FP > eff) return false; }
   return true;
 };
+function shellLaneClear45(ax, ay, bx, by) {
+  const d = dist(ax, ay, bx, by);
+  if (d < FP) return true;
+  const [stx, sty] = tileOf(ax, ay), [ttx, tty] = tileOf(bx, by);
+  const z0 = heightAt(stx, sty) + 5, z1 = heightAt(ttx, tty) + 3;
+  const steps = Math.max(2, Math.ceil(d / (FP / 3)));
+  let forestTiles = 0, lastForest = -1;
+  for (let i = 1; i < steps; i++) {
+    const t = i / steps;
+    const tx = Math.floor((ax + (bx - ax) * t) / FP), ty = Math.floor((ay + (by - ay) * t) / FP);
+    if (!inMap(tx, ty)) return false;
+    const cls = MAP.terrain[ty * W + tx];
+    if (cls === 6 || cls === 8) return false;
+    if (cls === 1) { const id = ty * W + tx; if (id !== lastForest) { forestTiles++; lastForest = id; if (forestTiles >= 4) return false; } }
+    if (heightAt(tx, ty) > z0 + (z1 - z0) * t + 1) return false;
+  }
+  return true;
+}
+function likelyDead45(m) {
+  if (!m || (m.kind !== "mbt" && m.kind !== "apc")) return false;
+  const hp45 = (m.hpFrac / FP) * ((R.units[m.kind] && R.units[m.kind].hp) || 100);
+  return hp45 <= 5 && tickNow - m.last > 30;
+}
 function mbtLogic(u, order, ctx) {
   const { o, focus, centre, centreOpen, centreLeak, hpFrac, defensive, desperate, friends, missileThreat, droneThreat, role } = ctx;
   const s = st(u);
@@ -1190,7 +1239,7 @@ function mbtLogic(u, order, ctx) {
   let finishArm43 = null;
   if (!o.contacts.some(c => (c.kind === "mbt" || c.kind === "apc"))) {
     for (const m of ctx.memList) {
-      if ((m.kind === "mbt" || m.kind === "apc") && (m.hpFrac / FP) * (R.units[m.kind].hp || 100) <= 30 && tickNow - m.last < 250 && distT(u.x, u.y, m.x, m.y) <= 12) { finishArm43 = m; break; }
+      if ((m.kind === "mbt" || m.kind === "apc") && !likelyDead45(m) && (m.hpFrac / FP) * (R.units[m.kind].hp || 100) <= 30 && tickNow - m.last < 250 && distT(u.x, u.y, m.x, m.y) <= 12) { finishArm43 = m; break; }
     }
   }
   if (finishArm43 && (!myTarget || myTarget.kind === "missile")) myTarget = finishArm43;
@@ -1198,11 +1247,15 @@ function mbtLogic(u, order, ctx) {
     let bd = 42;
     for (const m of ctx.memList) {
       if (tickNow - m.last > 240) continue;
+      if (likelyDead45(m)) continue;
       if (m.kind !== "mbt" && m.kind !== "apc" && m.kind !== "missile" && m.kind !== "artillery") continue;
       const d = distT(u.x, u.y, m.x, m.y);
       if (d < bd) { bd = d; myTarget = m; }
     }
   }
+  const aliveArm45 = ctx.memList.filter(m => (m.kind === "mbt" || m.kind === "apc") && !likelyDead45(m) && tickNow - m.last < 600);
+  const pairFocus45 = aliveArm45.length === 1 && ctx.otherMbtAlive && !o.contacts.some(c => c.kind === "missile") && !ctx.missileThreat && !(ctx.missileMem && tickNow - ctx.missileMem.last < 300) && (tickNow - aliveArm45[0].last < 300 || (centre && distT(aliveArm45[0].x, aliveArm45[0].y, centre.x, centre.y) <= centre.radius / FP + 24));
+  if (pairFocus45) myTarget = o.contacts.find(c => c.id === aliveArm45[0].id) || aliveArm45[0];
   const nearFlank = nearFlankIdx >= 0 ? objectives[nearFlankIdx] : null;
   const primary = role === "primary";
   const primaryHurt = !ctx.mbtPrimary || ctx.mbtPrimary.hp / ctx.mbtPrimary.maxHp < 0.85;
@@ -1231,12 +1284,15 @@ function mbtLogic(u, order, ctx) {
   const lead41 = o.score[SIDE] - o.score[1 - SIDE];
   const hpOf41 = (m) => (m.hpFrac / FP) * (R.units[m.kind].hp || 100);
   const presumedDead41 = (m) => (m.hpFrac <= FP * 0.16 && tickNow - m.last >= 250) || (m.hpFrac <= FP * 0.55 && tickNow - m.last >= 600);
+  const presumedDeadConv45 = (m) => presumedDead41(m) || (m.hpFrac <= FP * 0.25 && tickNow - m.last >= 150 && centre && dist(m.x, m.y, centre.x, centre.y) <= centre.radius + FP * 8 && friends.some(f => f.alive && !(R.units[f.kind] && R.units[f.kind].air) && distT(f.x, f.y, m.x, m.y) <= 6 && losClear44(f.x, f.y, m.x, m.y, (R.units[f.kind] && R.units[f.kind].sensor) || 20)));
   const seenArm41 = [...seen41.values()].filter(m => (m.kind === "mbt" || m.kind === "apc") && tickNow - m.last < 1500);
   const aliveArm41 = seenArm41.filter(m => !presumedDead41(m));
   const missileAlive41 = [...seen41.values()].some(m => m.kind === "missile" && tickNow - m.last < 900 && !(m.hpFrac <= FP * 0.16 && tickNow - m.last >= 250));
   const artyAlive41 = [...seen41.values()].some(m => m.kind === "artillery" && tickNow - m.last < 900);
   const engineer41 = [...seen41.values()].some(m => m.kind === "engineer" && tickNow - m.last < 600);
-  const loneArm41 = (tickNow > 900 && aliveArm41.length === 1 && !missileAlive41 && !artyAlive41 && !engineer41 && tickNow - aliveArm41[0].last < 1200) ? aliveArm41[0] : null;
+  const aliveArm45c = seenArm41.filter(m => !presumedDeadConv45(m));
+  const loneArm41 = (tickNow > 900 && aliveArm45c.length === 1 && !missileAlive41 && !artyAlive41 && !engineer41 && tickNow - aliveArm45c[0].last < 1200) ? aliveArm45c[0] : null;
+  const loneArmSurv41 = (tickNow > 900 && aliveArm41.length === 1 && !missileAlive41 && !artyAlive41 && !engineer41 && tickNow - aliveArm41[0].last < 1200) ? aliveArm41[0] : null;
   const myMbtHp41 = friends.filter(f => f.kind === "mbt").reduce((s2, f) => s2 + f.hp, 0);
   const partner41 = friends.find(f => f.id !== u.id && f.kind === "mbt") || null;
   const partnerInside41 = !!(partner41 && centre && dist(partner41.x, partner41.y, centre.x, centre.y) <= centre.radius + FP * 4);
@@ -1262,11 +1318,12 @@ function mbtLogic(u, order, ctx) {
   const hunt41 = !!(parked41 && !huntRace44 && !myFlankTask && !soleInside && hunterGate41 && huntLane41 && (partnerInside41 || scoutInside41) && (armourMem40 >= 3 || (aliveArm41.length >= 2 && lead41 > 800)) && !missileAlive41 && !engineer41 && !huntRecall41 && !(centreLeak && ctx.enemyArmourInCentre >= 1 && !partnerInside41));
   if (hunt41) s.hunt41Id = parked41.id;
   const converge41 = !!(loneArm41 && !myFlankTask && (myMbtHp41 >= hpOf41(loneArm41) * (friends.filter(f => f.kind === "mbt").length >= 2 ? 0.95 : 1.15) || (friends.filter(f => f.kind === "mbt").length >= 2 && myMbtHp41 >= hpOf41(loneArm41) * 0.7)) && hpFrac >= 0.2);
-  let survive41 = !!(loneArm41 && !converge41 && !myFlankTask && lead41 > 1200 && myMbtHp41 < hpOf41(loneArm41) * 1.15);
+  let survive41 = !!(loneArmSurv41 && !converge41 && !myFlankTask && lead41 > 1200 && myMbtHp41 < hpOf41(loneArmSurv41) * 1.15);
   if (survive41) s.survive41On = 1;
-  else if (s.survive41On && loneArm41 && !converge41 && !myFlankTask && lead41 > 400 && myMbtHp41 < hpOf41(loneArm41) * 1.15) survive41 = true;
+  else if (s.survive41On && loneArmSurv41 && !converge41 && !myFlankTask && lead41 > 400 && myMbtHp41 < hpOf41(loneArmSurv41) * 1.15) survive41 = true;
   else s.survive41On = 0;
   const huntTgt41 = converge41 ? loneArm41 : (hunt41 ? parked41 : null);
+  if (!myTarget && huntTgt41) myTarget = huntTgt41;
   if (u.ammo >= 0 && u.ammo <= 2 && !anyNear && !soleInside) {
     const arrived = moveToward(u, spawnPt, FP * 1.5, order, {});
     if (arrived) order.throttle = 0;
@@ -1601,7 +1658,9 @@ function mbtLogic(u, order, ctx) {
     }
     const leakEmergencyCommit = leakEmergency && (commitThreatN <= 1 || !ctx.centreDuty || ctx.supportETA <= 260 || ctx.centreEmptyDur > 400);
     const syncEta = commitThreatN >= 2 ? 100 : 170;
-    if (enemyArmourThreat && ctx.supportETA > syncEta && ctx.otherMbtAlive && dHome > homeOb.radius) { if (!s.commitWaitSince) { s.commitWaitSince = tickNow; s.commitWaitHp = u.hp; s.commitWaitX = u.x; s.commitWaitY = u.y; s.commitWaitPartnerD = partner41 && centre ? dist(partner41.x, partner41.y, centre.x, centre.y) : undefined; } } else if (dHome <= homeOb.radius || ctx.supportETA <= 70 || !ctx.otherMbtAlive) s.commitWaitSince = 0;
+    const lag45 = (partner41 && centre && ctx.otherMbtAlive) ? (distT(partner41.x, partner41.y, centre.x, centre.y) - distT(u.x, u.y, centre.x, centre.y)) : 0;
+    const lagBlock45 = lag45 > 8 && commitThreatN >= 2 && dHome > homeOb.radius + FP * 10 && !(s.commitWaitSince && tickNow - s.commitWaitSince > 240);
+    if (enemyArmourThreat && (ctx.supportETA > syncEta || lagBlock45) && ctx.otherMbtAlive && dHome > homeOb.radius) { if (!s.commitWaitSince) { s.commitWaitSince = tickNow; s.commitWaitHp = u.hp; s.commitWaitX = u.x; s.commitWaitY = u.y; s.commitWaitPartnerD = partner41 && centre ? dist(partner41.x, partner41.y, centre.x, centre.y) : undefined; } } else if (dHome <= homeOb.radius || (ctx.supportETA <= 70 && !lagBlock45) || !ctx.otherMbtAlive) s.commitWaitSince = 0;
     const stallBreak = !!(ctx.centreVacant && !centreLeak && ctx.enemyArmourInCentre === 0 && ctx.fArmourNearCentre >= 2 && ctx.supportETA > 150 && s.commitWaitSince && tickNow - s.commitWaitSince > 45 && friends.some(f => (f.kind === "mbt" || f.kind === "apc") && f.hp / f.maxHp < 0.95));
     const enemyMbtInCentre28 = centre ? ctx.memList.filter(m => m.kind === "mbt" && tickNow - m.last < 200 && m.speed < 2500 && dist(m.x, m.y, centre.x, centre.y) <= centre.radius).length : 0;
     const enemyMbtInCentre34 = centre ? ctx.memList.filter(m => m.kind === "mbt" && tickNow - m.last < 200 && dist(m.x, m.y, centre.x, centre.y) <= centre.radius + FP).length : 0;
@@ -1621,7 +1680,7 @@ function mbtLogic(u, order, ctx) {
     const join40 = !!(centre && dHome > centre.radius && dHome <= centre.radius + FP * 16 && hpFrac >= 0.7 && (commitThreatN >= 2 || armourMem40 >= 3) && ctx.enemyArmourInCentre <= 2 && !ctx.memList.some(m => (m.kind === "missile" || m.kind === "engineer") && tickNow - m.last < 400) && !ctx.memList.some(m => m.kind === "apc" && tickNow - m.last < 400 && dist(m.x, m.y, centre.x, centre.y) <= centre.radius + FP * 16) && friends.some(f => f.id !== u.id && f.kind === "mbt" && dist(f.x, f.y, centre.x, centre.y) <= centre.radius + FP * 4 && f.hp / f.maxHp < 0.95));
     const fireBreak30 = !!(dHome > homeOb.radius + FP * 8 && s.commitWaitSince && tickNow - s.commitWaitSince > 100 && s.commitWaitHp !== undefined && u.hp <= s.commitWaitHp - 30 && ctx.supportETA > 160 && ctx.supportETA <= 300 && (ctx.missileThreat || (ctx.missileMem && tickNow - ctx.missileMem.last < 200)) && s.commitWaitX !== undefined && (u.x - s.commitWaitX) * (u.x - s.commitWaitX) + (u.y - s.commitWaitY) * (u.y - s.commitWaitY) < (FP * 4) * (FP * 4));
     const partnerClosing44 = !!(partner41 && centre && s.commitWaitPartnerD !== undefined && dist(partner41.x, partner41.y, centre.x, centre.y) < s.commitWaitPartnerD - FP * 4);
-    const commitBlocked = enemyArmourThreat && ctx.supportETA > syncEta && ctx.otherMbtAlive && !leakEmergencyCommit && !ctx.scoreFrozen && dHome > homeOb.radius && !stallBreak && !pairedEntryBreak && !splitEntry37 && !fireBreak30 && !pair31Sync && !(s.commitWaitSince && tickNow - s.commitWaitSince > 120 && (commitThreatN <= 1 || ctx.supportETA <= 160 || !ctx.centreDuty || ctx.centreEmptyDur > 400) && (partnerClosing44 || tickNow - s.commitWaitSince > 240 || ctx.supportETA <= 160 || ctx.centreEmptyDur > 400));
+    const commitBlocked = enemyArmourThreat && (ctx.supportETA > syncEta || lagBlock45) && ctx.otherMbtAlive && !leakEmergencyCommit && !ctx.scoreFrozen && dHome > homeOb.radius && !stallBreak && !pairedEntryBreak && !splitEntry37 && !fireBreak30 && !pair31Sync && !(s.commitWaitSince && tickNow - s.commitWaitSince > 120 && (commitThreatN <= 1 || ctx.supportETA <= 160 || !ctx.centreDuty || ctx.centreEmptyDur > 400) && (partnerClosing44 || tickNow - s.commitWaitSince > 240 || ctx.supportETA <= 160 || ctx.centreEmptyDur > 400));
     const rallyPt = ptAt(1, FP * 14);
     const crippled = hpFrac < 0.25 && bal.eN >= 1 && !desperate;
     const soleArmour = !friends.some(f => f.id !== u.id && (f.kind === "mbt" || f.kind === "apc"));
@@ -1697,7 +1756,7 @@ function mbtLogic(u, order, ctx) {
       }
       if (sh44) { goal = sh44; arriveR = FP * 1.5; }
       else { goal = [myTarget.x, myTarget.y]; arriveR = FP * 3.5; }
-    } else if (myTarget && dTgt <= 12 && (s.pbStall44 || 0) >= 80) {
+    } else if (myTarget && dTgt <= 14 && ((s.pbStall44 || 0) >= 80 || ((s.pbStallNoLive44 || 0) >= (armourMem40 >= 2 ? 60 : 90) && !shellLaneClear45(u.x, u.y, myTarget.x, myTarget.y) && (myTarget.kind === "mbt" || myTarget.kind === "apc")))) {
       let pbGoal44 = null, pbBd44 = 1e9;
       let heightBlocked44 = false;
       {
@@ -1710,17 +1769,17 @@ function mbtLogic(u, order, ctx) {
           if (inMap(htx44, hty44) && heightAt(htx44, hty44) > hh044 + (hh144 - hh044) * ht44) { heightBlocked44 = true; break; }
         }
       }
-      for (let k44 = 0; k44 < ((s.pbStallNoLive44 || 0) >= 40 && ctx.otherMbtAlive && heightBlocked44 ? 12 : 0); k44++) {
-        const a44 = (k44 / 12) * 2 * Math.PI;
-        for (const r44 of [4, 6]) {
+      for (let k44 = 0; k44 < ((s.pbStallNoLive44 || 0) >= 40 && heightBlocked44 ? 16 : 0); k44++) {
+        const a44 = (k44 / 16) * 2 * Math.PI;
+        for (const r44 of [4, 6, 9, 12]) {
           const cx44 = u.x + Math.cos(a44) * FP * r44, cy44 = u.y + Math.sin(a44) * FP * r44;
           const [ctx44, cty44] = tileOf(cx44, cy44);
           if (!passAt(ctx44, cty44)) continue;
           if (homeOb === centre && dHome <= centre.radius + FP * 2 && dist(cx44, cy44, centre.x, centre.y) > centre.radius + FP * 4) continue;
-          if (!losClear44(cx44, cy44, myTarget.x, myTarget.y, 20)) continue;
-          if (lineBlocked(cx44, cy44, myTarget.x, myTarget.y)) continue;
+          const sh45 = shellLaneClear45(cx44, cy44, myTarget.x, myTarget.y);
+          if (!sh45 && !losClear44(cx44, cy44, myTarget.x, myTarget.y, 20)) continue;
           if (friendlyInLane({ id: u.id, x: cx44, y: cy44 }, myTarget.x, myTarget.y, friends)) continue;
-          const dd44 = dist(u.x, u.y, cx44, cy44);
+          const dd44 = dist(u.x, u.y, cx44, cy44) - (sh45 ? FP * 3 : 0);
           if (dd44 < pbBd44) { pbBd44 = dd44; pbGoal44 = [cx44, cy44]; }
         }
       }
@@ -1915,7 +1974,18 @@ function mbtLogic(u, order, ctx) {
       goal = rallyPt; arriveR = FP * 1.5; reverse = true;
     } else if (iSearch) {
       goal = searchPt; arriveR = FP * 6;
+    } else if (!ctx.otherMbtAlive && aliveArm45.length >= 2 && hpFrac < 0.4 && myLead > 250 && myTarget && (myTarget.kind === "mbt" || myTarget.kind === "apc") && !desperate) {
+      let kx45 = 0, ky45 = 0;
+      for (const m45 of aliveArm45) { const d45 = Math.max(4, distT(u.x, u.y, m45.x, m45.y)); kx45 += (u.x - m45.x) / d45; ky45 += (u.y - m45.y) / d45; }
+      const kd45 = Math.max(1, Math.hypot(kx45, ky45));
+      goal = [u.x + kx45 / kd45 * FP * 12, u.y + ky45 / kd45 * FP * 12]; arriveR = FP * 3;
+      if (dTgt < 13) reverse = true;
+      speedCap = 0.35;
     } else if (disengage && !(soleInside && centreLeak) && !(armourFree && missileIsCentreHolder && huntMissile) && !emergencyHunt) {
+      if (pairFocus45 && partner41 && distT(partner41.x, partner41.y, aliveArm45[0].x, aliveArm45[0].y) <= 14 && hpFrac >= 0.15) {
+        const sa45 = Math.atan2(u.y - aliveArm45[0].y, u.x - aliveArm45[0].x);
+        goal = [aliveArm45[0].x + Math.cos(sa45) * FP * 13, aliveArm45[0].y + Math.sin(sa45) * FP * 13]; arriveR = FP * 2; reverse = false; speedCap = 0.3;
+      } else {
       const perp = (angleTo(homeOb.x, homeOb.y, fireTile[0], fireTile[1]) + FULL / 4) & (FULL - 1);
       const prad = (perp / FULL) * 2 * Math.PI;
       const lat = Math.sin(tickNow / 55 + u.id) * FP * 4;
@@ -1928,6 +1998,7 @@ function mbtLogic(u, order, ctx) {
       if (myTarget && laneBlockedNow && dTgt <= 30 && (s.laneBlk35 || 0) >= 25 && (myTarget.kind === "mbt" || myTarget.kind === "apc") && bal.eN <= 1 && !ctx.missileMem && !ctx.missileThreat && hpFrac < 0.35 && myLead < 0) {
         const ct = clearLaneRing35(myTarget.x, myTarget.y);
         if (ct) { goal = ct; arriveR = FP * 1.2; }
+      }
       }
     } else if (myTarget && myTarget.kind === "missile" && bal.eN <= 1 && dTgt <= 20 && enemyArmourWeak27 && !floorChaseBlocked) {
       goal = [myTarget.x, myTarget.y]; arriveR = FP * 2;
@@ -2098,6 +2169,39 @@ function mbtLogic(u, order, ctx) {
       if (s.crawl45 % 80 === 0) { s.path = null; s.lastRepath = -999; if (!repathQueue.includes(u.id)) repathQueue.push(u.id); }
     }
   } else s.crawl45 = 0;
+  if (goal && myFlankTask && centre) {
+    const gd45 = distT(u.x, u.y, goal[0], goal[1]);
+    if (s.flankVia45) {
+      const vd45 = distT(u.x, u.y, s.flankVia45[0], s.flankVia45[1]);
+      if (vd45 <= 6 || tickNow - (s.flankViaT45 || 0) > 700) { s.flankVia45 = null; s.flankBest45 = gd45; s.flankBestT45 = tickNow; s.flankViaBest45 = null; }
+      else {
+        goal = s.flankVia45; arriveR = FP * 2;
+        if (s.flankViaBest45 == null || vd45 < s.flankViaBest45 - 2) { s.flankViaBest45 = vd45; s.flankViaBestT45 = tickNow; }
+        else if (tickNow - (s.flankViaBestT45 || 0) > 70) {
+          s.flankViaBestT45 = tickNow;
+          s.navEscalate = 1; s.escMinNext = 0; s.path = null; s.lastRepath = -999; s.stepGoal = null; s.viaGoal = null;
+          if (!repathQueue.includes(u.id)) repathQueue.push(u.id);
+          if (partner41 && distT(partner41.x, partner41.y, u.x, u.y) < 14) {
+            const pa45 = Math.atan2(u.y - partner41.y, u.x - partner41.x);
+            s.flankVia45 = [s.flankVia45[0] + Math.cos(pa45) * FP * 4, s.flankVia45[1] + Math.sin(pa45) * FP * 4];
+          }
+        }
+      }
+    } else if (gd45 > 18) {
+      if (s.flankBest45 == null || gd45 < s.flankBest45 - 1) { s.flankBest45 = gd45; s.flankBestT45 = tickNow; }
+      else if (tickNow - (s.flankBestT45 || 0) > 90) {
+        s.flankVia45 = Math.abs(goal[1] - centre.y) > FP * 12 ? [goal[0], centre.y] : [centre.x + (goal[0] > centre.x ? FP * 12 : -FP * 12), goal[1]];
+        s.flankViaT45 = tickNow;
+        goal = s.flankVia45; arriveR = FP * 2;
+      }
+    } else { s.flankBest45 = gd45; s.flankBestT45 = tickNow; }
+  } else if (!myFlankTask) { s.flankVia45 = null; s.flankBest45 = null; }
+  if (myTarget && (myTarget.kind === "mbt" || myTarget.kind === "apc") && dTgt < 3 && (s.pbDead45 || 0) >= 2 && !myFlankTask) {
+    const ba45 = Math.atan2(u.y - myTarget.y, u.x - myTarget.x);
+    let gx45 = myTarget.x + Math.cos(ba45) * FP * 4.5, gy45 = myTarget.y + Math.sin(ba45) * FP * 4.5;
+    if (homeOb === centre && centre && dist(gx45, gy45, centre.x, centre.y) > centre.radius * 0.95) { const ca45 = Math.atan2(gy45 - centre.y, gx45 - centre.x); gx45 = centre.x + Math.cos(ca45) * centre.radius * 0.95; gy45 = centre.y + Math.sin(ca45) * centre.radius * 0.95; }
+    goal = [gx45, gy45]; arriveR = FP * 1; reverse = true;
+  }
   if (goal && !huntArty) moveToward(u, goal, arriveR, order, { reverse, speedCap: reverse ? 0.85 : speedCap, friends, rush33: !commitPhase && homeOb === centre && !myFlankTask && (MAP.family === "city" || MAP.family === "bridge"), rush38: (s.crawl45 || 0) > 80 || screenedSearch44 || (homeOb === centre && !myFlankTask && dHome > centre.radius + FP * 18 && bal.eN === 0 && friends.some(f => f.id !== u.id && f.kind === "mbt" && (unitState.get(f.id)?.commitWaitSince || 0) > 0)) });
   if (myTarget && tgtIsArmour && dTgt <= 30 && homeOb === centre && dHome <= centre.radius + FP * 4 && !huntArty && !screenedSearch44 && (Math.abs(u.speed) < 2500 || dTgt >= 10) && ((ctx.enemyArmourInCentre >= 1 && (armourMem40 >= 3 || (armourMem40 >= 2 && ctx.armourOnlySeen34 && ctx.flankLeakUnknown34))) || loneArm41 || (!partner41 && tgtLive && dTgt <= 16 && Math.abs(u.speed) < 2500) || (!partner41 && (s.ncN43 || 0) >= 40 && dTgt <= 8 && Math.abs(angDiff(u.heading, angleTo(u.x, u.y, myTarget.x, myTarget.y))) > FULL / 6))) {
     const tgtBear39 = angleTo(u.x, u.y, myTarget.x, myTarget.y);
@@ -2162,7 +2266,7 @@ function mbtLogic(u, order, ctx) {
     const softTgt33 = liveTarget.kind === "missile" || liveTarget.kind === "artillery";
     const huntFire36 = softTgt33 && (huntMissile || emergencyHunt) && armourFree && d < FP * 30 && Math.abs(u.speed) < 8000;
     if (u.reload === 0 && u.ammo !== 0 && aligned && d <= spec.gun.maxRange && (steady || d < FP * 16 || (d < FP * 22 && Math.abs(u.speed) < 4500) || (softTgt33 && d < FP * 26 && Math.abs(u.speed) < 8000) || huntFire36)) {
-      if (!lineBlocked(u.x, u.y, aim[0], aim[1]) && !friendlyInLane(u, aim[0], aim[1], friends)) {
+      if ((shellLaneClear45(u.x, u.y, aim[0], aim[1]) || !lineBlocked(u.x, u.y, aim[0], aim[1])) && !friendlyLaneBlock45(u, aim[0], aim[1], friends, R.units[liveTarget.kind].radius, s.pbStall44 || 0)) {
         order.fire = [Math.round(aim[0]), Math.round(aim[1])];
         s.sidestepUntil = tickNow + 36;
         s.sidestepDir = -(s.sidestepDir || 1);
@@ -2173,18 +2277,24 @@ function mbtLogic(u, order, ctx) {
     const mfFlight44 = Math.max(1, Math.round(dist(u.x, u.y, myTarget.x, myTarget.y) / spec.gun.shellSpeed));
     const mfAim44 = predictPos(myTarget, mfFlight44);
     order.aimAt = [Math.round(mfAim44[0]), Math.round(mfAim44[1])];
-    if (Math.abs(angDiff(u.turret, angleTo(u.x, u.y, mfAim44[0], mfAim44[1]))) <= spec.gun.aimTolerance && !lineBlocked(u.x, u.y, mfAim44[0], mfAim44[1]) && !friendlyInLane(u, mfAim44[0], mfAim44[1], friends)) {
+    if (Math.abs(angDiff(u.turret, angleTo(u.x, u.y, mfAim44[0], mfAim44[1]))) <= spec.gun.aimTolerance && shellLaneClear45(u.x, u.y, mfAim44[0], mfAim44[1]) && !friendlyLaneBlock45(u, mfAim44[0], mfAim44[1], friends, R.units[myTarget.kind].radius, s.pbStall44 || 0)) {
       order.fire = [Math.round(mfAim44[0]), Math.round(mfAim44[1])];
     }
   }
-  if (!order.fire && !liveTarget && u.reload === 0 && u.ammo !== 0 && myTarget && (myTarget.kind === "mbt" || myTarget.kind === "apc") && dTgt <= 10 && tickNow - myTarget.last <= 150 && (myTarget.speed || 0) < 2500 && (s.pbStallNoLive44 || 0) >= 30 && Math.abs(u.speed) < 4500) {
+  if (!order.fire && u.reload === 0 && u.ammo !== 0 && myTarget && (myTarget.kind === "mbt" || myTarget.kind === "apc") && dTgt <= 14 && tickNow - myTarget.last <= ((myTarget.speed || 0) < 2500 ? 400 : 150) && (myTarget.speed || 0) < 2500 && (s.pbStallNoLive44 || 0) >= (armourMem40 >= 2 ? 20 : 30) && !ctx.missileThreat && Math.abs(u.speed) < 6000 && (!liveTarget || ((s.laneBlk35 || 0) >= 30 && liveTarget.id !== myTarget.id && !shellLaneClear45(u.x, u.y, liveTarget.x, liveTarget.y)))) {
     const mfFlight45 = Math.max(1, Math.round(dist(u.x, u.y, myTarget.x, myTarget.y) / spec.gun.shellSpeed));
     const mfAim45 = predictPos(myTarget, mfFlight45);
     order.aimAt = [Math.round(mfAim45[0]), Math.round(mfAim45[1])];
-    if (Math.abs(angDiff(u.turret, angleTo(u.x, u.y, mfAim45[0], mfAim45[1]))) <= spec.turretRate + spec.gun.aimTolerance && !lineBlocked(u.x, u.y, mfAim45[0], mfAim45[1]) && !friendlyInLane(u, mfAim45[0], mfAim45[1], friends)) {
+    if (Math.abs(angDiff(u.turret, angleTo(u.x, u.y, mfAim45[0], mfAim45[1]))) <= spec.turretRate + spec.gun.aimTolerance && shellLaneClear45(u.x, u.y, mfAim45[0], mfAim45[1]) && !friendlyLaneBlock45(u, mfAim45[0], mfAim45[1], friends, R.units[myTarget.kind].radius, s.pbStall44 || 0)) {
       order.fire = [Math.round(mfAim45[0]), Math.round(mfAim45[1])];
     }
   }
+  if (myTarget && (myTarget.kind === "mbt" || myTarget.kind === "apc")) {
+    if (s.pbDeadId45 !== myTarget.id) { s.pbDeadId45 = myTarget.id; s.pbDead45 = 0; s.pbDeadHp45 = myTarget.hpFrac; }
+    if (myTarget.hpFrac < (s.pbDeadHp45 ?? myTarget.hpFrac)) { s.pbDead45 = 0; s.pbDeadHp45 = myTarget.hpFrac; }
+    if (order.fire && dTgt < 3) s.pbDead45 = (s.pbDead45 || 0) + 1;
+    if (dTgt >= 3.5) s.pbDead45 = 0;
+  } else { s.pbDead45 = 0; s.pbDeadId45 = null; }
   if (myTarget && dTgt <= 30 && u.reload === 0 && !order.fire) s.pbStall44 = (s.pbStall44 || 0) + 1; else s.pbStall44 = 0;
   s.liveStreak44 = liveTarget ? (s.liveStreak44 || 0) + 1 : 0;
   if (myTarget && dTgt <= 30 && u.reload === 0 && !order.fire && !liveTarget) s.pbStallNoLive44 = (s.pbStallNoLive44 || 0) + 1; else if (order.fire) s.pbStallNoLive44 = 0;
@@ -2606,8 +2716,18 @@ function scoutLogic(u, order, ctx) {
           fleeing = true;
           const dx = u.x - centre.x, dy = u.y - centre.y;
           const dd = Math.max(1, Math.sqrt(dx * dx + dy * dy));
-          const rr = centre.radius + FP * 8;
-          goal = [centre.x + dx / dd * rr, centre.y + dy / dd * rr];
+          const rr = centre.radius + FP * 18;
+          let gx45 = centre.x + dx / dd * rr, gy45 = centre.y + dy / dd * rr;
+          const nearArm45 = ctx.memList.filter(m => (m.kind === "mbt" || m.kind === "apc") && tickNow - m.last < 300).sort((a, b) => distT(a.x, a.y, centre.x, centre.y) - distT(b.x, b.y, centre.x, centre.y))[0];
+          if (nearArm45 && losClear44(nearArm45.x, nearArm45.y, gx45, gy45, 30)) {
+            const baseA45 = Math.atan2(dy, dx);
+            for (const off45 of [0.6, -0.6, 1.1, -1.1]) {
+              const cx45 = centre.x + Math.cos(baseA45 + off45) * rr, cy45 = centre.y + Math.sin(baseA45 + off45) * rr;
+              const [tx45, ty45] = tileOf(cx45, cy45);
+              if (passAt(tx45, ty45) && !losClear44(nearArm45.x, nearArm45.y, cx45, cy45, 30)) { gx45 = cx45; gy45 = cy45; break; }
+            }
+          }
+          goal = [gx45, gy45];
           arriveR = FP * 1.5;
         } else {
           if (massCentre) fleeing = true;
